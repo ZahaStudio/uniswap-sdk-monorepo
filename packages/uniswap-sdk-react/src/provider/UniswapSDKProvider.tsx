@@ -6,6 +6,11 @@ import type { PublicClient } from "viem";
 
 import { UniswapSDK, type V4Contracts } from "@zahastudio/uniswap-sdk";
 
+interface CachedSdk {
+  publicClient: PublicClient;
+  sdk: UniswapSDK;
+}
+
 /**
  * Configuration for the Uniswap SDK React provider.
  */
@@ -67,7 +72,7 @@ export interface UniswapSDKProviderProps {
  */
 
 export function UniswapSDKProvider({ children, config = {} }: UniswapSDKProviderProps) {
-  const sdkCacheRef = useRef(new Map<number, UniswapSDK>());
+  const sdkCacheRef = useRef(new Map<number, CachedSdk>());
 
   useEffect(() => {
     sdkCacheRef.current.clear();
@@ -76,8 +81,8 @@ export function UniswapSDKProvider({ children, config = {} }: UniswapSDKProvider
   const getSdk = useCallback(
     ({ chainId, publicClient }: { chainId: number; publicClient: PublicClient }) => {
       const cached = sdkCacheRef.current.get(chainId);
-      if (cached) {
-        return cached;
+      if (cached?.publicClient === publicClient) {
+        return cached.sdk;
       }
 
       const contracts = config.contracts?.[chainId];
@@ -88,7 +93,7 @@ export function UniswapSDKProvider({ children, config = {} }: UniswapSDKProvider
         defaultSlippageTolerance: config.defaultSlippageTolerance,
       });
 
-      sdkCacheRef.current.set(chainId, sdk);
+      sdkCacheRef.current.set(chainId, { publicClient, sdk });
       return sdk;
     },
     [config.contracts, config.defaultDeadline, config.defaultSlippageTolerance],

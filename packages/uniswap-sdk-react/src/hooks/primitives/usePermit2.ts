@@ -190,9 +190,9 @@ export function usePermit2(params: UsePermit2Params, options: UsePermit2Options 
   const token1IsRelevant = isNonNative(token1);
 
   const relevantCount = (token0IsRelevant ? 1 : 0) + (token1IsRelevant ? 1 : 0);
-  const signingKind: Permit2SignedResult["kind"] = !enabled || relevantCount === 0 ? "none" : "batch";
+  const signingKind: Permit2SignedResult["kind"] = !enabled || sdk === undefined || relevantCount === 0 ? "none" : "batch";
 
-  const permit2Address = sdk.getContractAddress("permit2");
+  const permit2Address = sdk?.getContractAddress("permit2") ?? zeroAddress;
 
   const approval0 = useTokenApproval(
     {
@@ -201,7 +201,7 @@ export function usePermit2(params: UsePermit2Params, options: UsePermit2Options 
       amount: token0.amount,
     },
     {
-      enabled: enabled && token0IsRelevant,
+      enabled: enabled && sdk !== undefined && token0IsRelevant,
       chainId,
     },
   );
@@ -213,7 +213,7 @@ export function usePermit2(params: UsePermit2Params, options: UsePermit2Options 
       amount: token1.amount,
     },
     {
-      enabled: enabled && token1IsRelevant,
+      enabled: enabled && sdk !== undefined && token1IsRelevant,
       chainId,
     },
   );

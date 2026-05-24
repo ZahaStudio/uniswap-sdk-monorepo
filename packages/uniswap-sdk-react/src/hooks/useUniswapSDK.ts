@@ -13,9 +13,11 @@ import { UniswapSDKContext } from "../provider/UniswapSDKProvider";
  */
 export interface UseUniswapSDKReturn {
   /** The SDK instance */
-  sdk: UniswapSDK;
+  sdk: UniswapSDK | undefined;
   /** The effective chain ID being used */
   chainId: number;
+  /** Whether an SDK instance is available for the effective chain */
+  isReady: boolean;
 }
 
 /**
@@ -72,19 +74,20 @@ export function useUniswapSDK(options: UseUniswapSDKOptions = {}): UseUniswapSDK
   const resolvedChainId = options.chainId ?? connectedChainId;
   const publicClient = usePublicClient({ chainId: resolvedChainId });
 
-  const sdk = useMemo(() => {
-    if (!publicClient) {
-      throw new Error(`No public client available for chain ID ${resolvedChainId}`);
-    }
-
-    return context.getSdk({
-      chainId: resolvedChainId,
-      publicClient,
-    });
-  }, [context, resolvedChainId, publicClient]);
+  const sdk = useMemo(
+    () =>
+      publicClient
+        ? context.getSdk({
+            chainId: resolvedChainId,
+            publicClient,
+          })
+        : undefined,
+    [context, resolvedChainId, publicClient],
+  );
 
   return {
     sdk,
     chainId: resolvedChainId,
+    isReady: sdk !== undefined,
   };
 }

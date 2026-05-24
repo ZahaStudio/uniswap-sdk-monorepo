@@ -102,7 +102,7 @@ export function useAddLiquidityPipeline<TArgs>(
     return [token0, token1] as [Address, Address];
   }, [currencies]);
 
-  const positionManager = sdk.getContractAddress("positionManager");
+  const positionManager = sdk?.getContractAddress("positionManager") ?? zeroAddress;
 
   const permit2Hook = usePermit2(
     {
@@ -113,7 +113,7 @@ export function useAddLiquidityPipeline<TArgs>(
       spender: positionManager,
     },
     {
-      enabled: enabled && !!currencies,
+      enabled: enabled && sdk !== undefined && !!currencies,
       chainId,
     },
   );
