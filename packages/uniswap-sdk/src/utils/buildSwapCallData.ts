@@ -11,7 +11,7 @@ import type { UniswapSDKInstance } from "@/core/sdk";
 import { resolveSwapIntent, routeWithPoolsToSwapRoute, type SwapIntent } from "@/internal/swap";
 import { getDefaultDeadline } from "@/utils/getDefaultDeadline";
 import type { Permit2BatchSignature } from "@/utils/preparePermit2BatchData";
-import { resolveSwapRouteExactInput, resolveSwapRouteExactOutput, type SwapRouteWithPools } from "@/utils/swapRoute";
+import type { SwapRouteWithPools } from "@/utils/swapRoute";
 
 /**
  * Parameters for building a v4 swap
@@ -109,21 +109,19 @@ export async function buildSwapCallData(
   const inputCurrencyPaymentAmount = getInputCurrencyPaymentAmount(swapPlan);
 
   if (swapPlan.tradeType === "exactOutput") {
-    const { path } = resolveSwapRouteExactOutput(outputCurrency, routeWithPoolKeys);
     v4Planner.addAction(Actions.SWAP_EXACT_OUT, [
       {
         currencyOut: outputCurrency,
-        path,
+        path: intent.path,
         amountOut: swapPlan.amountOut.toString(),
         amountInMaximum: swapPlan.maxAmountIn.toString(),
       },
     ]);
   } else {
-    const { path } = resolveSwapRouteExactInput(inputCurrency, routeWithPoolKeys);
     v4Planner.addAction(Actions.SWAP_EXACT_IN, [
       {
         currencyIn: inputCurrency,
-        path,
+        path: intent.path,
         amountIn: swapPlan.amountIn.toString(),
         amountOutMinimum: swapPlan.minAmountOut.toString(),
       },

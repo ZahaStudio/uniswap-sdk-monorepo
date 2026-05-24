@@ -6,6 +6,7 @@ import {
   mapRoute,
   resolveSwapRouteExactInput,
   resolveSwapRouteExactOutput,
+  type RoutePathKey,
   type SwapRoute,
   type SwapRouteWithPools,
 } from "@/utils/swapRoute";
@@ -27,6 +28,7 @@ interface SwapSide<TAmount> {
 interface SwapIntentBase {
   mode: SwapMode;
   exactCurrency: Address;
+  path: [RoutePathKey, ...RoutePathKey[]];
   requestedCurrencyIn: Address;
   requestedCurrencyOut: Address;
   resolvedCurrencyIn: Address;
@@ -110,14 +112,21 @@ export function resolveSwapIntent<TAmount>(args: ResolveSwapIntentArgs<TAmount>)
     throw new Error("Missing swap parameters: provide either exactInput or exactOutput.");
   }
 
-  const requestedCurrencyIn =
-    mode === "exactOutput"
-      ? resolveSwapRouteExactOutput(exactSide.currency, route).inputCurrency
-      : exactSide.currency;
-  const requestedCurrencyOut =
-    mode === "exactOutput"
-      ? exactSide.currency
-      : resolveSwapRouteExactInput(exactSide.currency, route).outputCurrency;
+  let path: [RoutePathKey, ...RoutePathKey[]];
+  let requestedCurrencyIn: Address;
+  let requestedCurrencyOut: Address;
+
+  if (mode === "exactOutput") {
+    const routeResolution = resolveSwapRouteExactOutput(exactSide.currency, route);
+    path = routeResolution.path;
+    requestedCurrencyIn = routeResolution.inputCurrency;
+    requestedCurrencyOut = exactSide.currency;
+  } else {
+    const routeResolution = resolveSwapRouteExactInput(exactSide.currency, route);
+    path = routeResolution.path;
+    requestedCurrencyIn = exactSide.currency;
+    requestedCurrencyOut = routeResolution.outputCurrency;
+  }
 
   const resolvedCurrencyIn =
     useNativeToken && requestedCurrencyIn.toLowerCase() === normalizedWethAddress && !firstHopSupportsNativeInput
@@ -132,6 +141,7 @@ export function resolveSwapIntent<TAmount>(args: ResolveSwapIntentArgs<TAmount>)
     mode,
     exactCurrency: exactSide.currency,
     exactAmount: exactSide.amount,
+    path,
     requestedCurrencyIn,
     requestedCurrencyOut,
     resolvedCurrencyIn,

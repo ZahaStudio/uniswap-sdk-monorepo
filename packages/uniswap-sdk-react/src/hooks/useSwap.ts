@@ -6,15 +6,20 @@ import type { Address, Hex } from "viem";
 
 import { useQuery, type UseQueryResult } from "@tanstack/react-query";
 import {
+  type BuildSwapCallDataArgs,
+  type BuildSwapCallDataResult,
   calculateMaximumInput,
   calculateMinimumOutput,
   mapRoute,
+  type Permit2BatchSignature,
   type QuoteResponse,
   resolveSwapIntent,
+  type SwapIntent,
   type SwapMeta,
   type SwapMode,
   type SwapQuoteParams,
   type SwapRoute,
+  type UniswapSDK,
   type WalletBatchCall,
 } from "@zahastudio/uniswap-sdk";
 import { zeroAddress } from "viem";
@@ -106,6 +111,108 @@ function isExactInputQuoteData(quote: QuoteData): quote is ExactInputQuoteData {
   return "minAmountOut" in quote;
 }
 
+function buildQuoteParams(intent: SwapIntent<bigint>, route: SwapRoute, useNativeToken?: boolean): SwapQuoteParams {
+  if (intent.mode === "exactOutput") {
+    return {
+      route,
+      exactOutput: {
+        currency: intent.exactCurrency,
+        amount: intent.exactAmount.toString(),
+      },
+      useNativeToken,
+    };
+  }
+
+  return {
+    route,
+    exactInput: {
+      currency: intent.exactCurrency,
+      amount: intent.exactAmount.toString(),
+    },
+    useNativeToken,
+  };
+}
+
+function addQuoteSlippage(intent: SwapIntent<bigint>, quote: QuoteResponse, slippageBps: number): QuoteData {
+  if (intent.mode === "exactOutput") {
+    return {
+      ...quote,
+      maxAmountIn: calculateMaximumInput(quote.amountIn, slippageBps),
+    };
+  }
+
+  return {
+    ...quote,
+    minAmountOut: calculateMinimumOutput(quote.amountOut, slippageBps),
+  };
+}
+
+function requireExactOutputQuote(quote: QuoteData): ExactOutputQuoteData {
+  if (!isExactOutputQuoteData(quote)) {
+    throw new Error("Exact-output quote not available");
+  }
+
+  return quote;
+}
+
+function requireExactInputQuote(quote: QuoteData): ExactInputQuoteData {
+  if (!isExactInputQuoteData(quote)) {
+    throw new Error("Exact-input quote not available");
+  }
+
+  return quote;
+}
+
+function getMaxSpendAmount(intent: SwapIntent<bigint>, quote: QuoteData): bigint {
+  return intent.mode === "exactOutput" ? requireExactOutputQuote(quote).maxAmountIn : intent.exactAmount;
+}
+
+async function buildSwapCallDataForIntent({
+  sdk,
+  intent,
+  route,
+  quote,
+  recipient,
+  permit2Signature,
+  useNativeToken,
+}: {
+  sdk: UniswapSDK;
+  intent: SwapIntent<bigint>;
+  route: BuildSwapCallDataArgs["route"];
+  quote: QuoteData;
+  recipient: Address;
+  permit2Signature?: Permit2BatchSignature;
+  useNativeToken?: boolean;
+}): Promise<BuildSwapCallDataResult> {
+  if (intent.mode === "exactOutput") {
+    const exactOutputQuote = requireExactOutputQuote(quote);
+    return sdk.buildSwapCallData({
+      route,
+      exactOutput: {
+        currency: intent.exactCurrency,
+        amount: exactOutputQuote.amountOut,
+      },
+      maxAmountIn: exactOutputQuote.maxAmountIn,
+      recipient,
+      permit2Signature,
+      useNativeToken,
+    });
+  }
+
+  const exactInputQuote = requireExactInputQuote(quote);
+  return sdk.buildSwapCallData({
+    route,
+    exactInput: {
+      currency: intent.exactCurrency,
+      amount: intent.exactAmount,
+    },
+    minAmountOut: exactInputQuote.minAmountOut,
+    recipient,
+    permit2Signature,
+    useNativeToken,
+  });
+}
+
 export function useSwap(params: UseSwapExactInputParams, options?: UseHookOptions): UseSwapReturn<"exactInput">;
 export function useSwap(params: UseSwapExactOutputParams, options?: UseHookOptions): UseSwapReturn<"exactOutput">;
 export function useSwap(params: UseSwapParams, options?: UseHookOptions): UseSwapReturn<"exactInput" | "exactOutput">;
@@ -154,37 +261,8 @@ export function useSwap(
         throw new Error(`${intent.mode === "exactOutput" ? "Output" : "Input"} amount must be greater than zero`);
       }
 
-      const quoteParams: SwapQuoteParams = intent.mode === "exactOutput"
-        ? {
-            route: mappedRoute,
-            exactOutput: {
-              currency: intent.exactCurrency,
-              amount: intent.exactAmount.toString(),
-            },
-            useNativeToken,
-          }
-        : {
-            route: mappedRoute,
-            exactInput: {
-              currency: intent.exactCurrency,
-              amount: intent.exactAmount.toString(),
-            },
-            useNativeToken,
-          };
-
-      const quote = await sdk.getQuote(quoteParams);
-
-      if (intent.mode === "exactOutput") {
-        return {
-          ...quote,
-          maxAmountIn: calculateMaximumInput(quote.amountIn, slippageBps),
-        };
-      }
-
-      return {
-        ...quote,
-        minAmountOut: calculateMinimumOutput(quote.amountOut, slippageBps),
-      };
+      const quote = await sdk.getQuote(buildQuoteParams(intent, mappedRoute, useNativeToken));
+      return addQuoteSlippage(intent, quote, slippageBps);
     },
     enabled: quoteEnabled,
     queryKeyHashFn: hashFn,
@@ -240,16 +318,7 @@ export function useSwap(
         throw new Error("Quote not available");
       }
 
-      if (intent.mode === "exactOutput" && !isExactOutputQuoteData(quote)) {
-        throw new Error("Exact-output quote not available");
-      }
-
-      if (intent.mode === "exactInput" && !isExactInputQuoteData(quote)) {
-        throw new Error("Exact-input quote not available");
-      }
-
-      const maxSpendAmount =
-        intent.mode === "exactOutput" ? (quote as ExactOutputQuoteData).maxAmountIn : intent.exactAmount;
+      const maxSpendAmount = getMaxSpendAmount(intent, quote);
 
       if (inputBalance !== undefined && maxSpendAmount > inputBalance) {
         throw new Error("Insufficient balance for swap amount");
@@ -264,34 +333,15 @@ export function useSwap(
       const pools = await Promise.all(route.map(({ poolKey }) => sdk.getPool(poolKey)));
       const resolvedRoute = mapRoute(route, (hop, index) => ({ pool: pools[index]!, hookData: hop.hookData }));
 
-      let swapCallData: { calldata: Hex; value: string };
-      if (intent.mode === "exactOutput") {
-        const exactOutputQuote = quote as ExactOutputQuoteData;
-        swapCallData = await sdk.buildSwapCallData({
-          route: resolvedRoute,
-          exactOutput: {
-            currency: intent.exactCurrency,
-            amount: exactOutputQuote.amountOut,
-          },
-          maxAmountIn: exactOutputQuote.maxAmountIn,
-          recipient: recipient ?? connectedAddress,
-          permit2Signature,
-          useNativeToken,
-        });
-      } else {
-        const exactInputQuote = quote as ExactInputQuoteData;
-        swapCallData = await sdk.buildSwapCallData({
-          route: resolvedRoute,
-          exactInput: {
-            currency: intent.exactCurrency,
-            amount: intent.exactAmount,
-          },
-          minAmountOut: exactInputQuote.minAmountOut,
-          recipient: recipient ?? connectedAddress,
-          permit2Signature,
-          useNativeToken,
-        });
-      }
+      const swapCallData = await buildSwapCallDataForIntent({
+        sdk,
+        intent,
+        route: resolvedRoute,
+        quote,
+        recipient: recipient ?? connectedAddress,
+        permit2Signature,
+        useNativeToken,
+      });
 
       return {
         to: universalRouter,

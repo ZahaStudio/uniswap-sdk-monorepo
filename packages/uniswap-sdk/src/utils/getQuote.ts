@@ -5,7 +5,7 @@ import { v4 } from "hookmate/abi";
 import type { UniswapSDKInstance } from "@/core/sdk";
 
 import { resolveSwapIntent } from "@/internal/swap";
-import { resolveSwapRouteExactInput, resolveSwapRouteExactOutput, type SwapRoute } from "@/utils/swapRoute";
+import type { SwapRoute } from "@/utils/swapRoute";
 
 /**
  * Effective swap currencies after applying native ETH wrapping or unwrapping.
@@ -77,7 +77,6 @@ export async function getQuote(params: SwapQuoteParams, instance: UniswapSDKInst
       if (amountOut <= 0n) {
         throw new Error(`Invalid exactOutput.amount: ${amountOut}. Must be a positive value.`);
       }
-      const { path } = resolveSwapRouteExactOutput(intent.requestedCurrencyOut, params.route);
 
       const simulation = await client.simulateContract({
         address: quoter,
@@ -86,7 +85,7 @@ export async function getQuote(params: SwapQuoteParams, instance: UniswapSDKInst
         args: [
           {
             exactCurrency: intent.requestedCurrencyOut,
-            path,
+            path: intent.path,
             exactAmount: amountOut,
           },
         ],
@@ -109,18 +108,17 @@ export async function getQuote(params: SwapQuoteParams, instance: UniswapSDKInst
     if (amountIn <= 0n) {
       throw new Error(`Invalid exactInput.amount: ${amountIn}. Must be a positive value.`);
     }
-    const { path } = resolveSwapRouteExactInput(intent.requestedCurrencyIn, params.route);
 
     const simulation = await client.simulateContract({
       address: quoter,
       abi: v4.QuoterArtifact.abi,
       functionName: "quoteExactInput",
-        args: [
-          {
-            exactCurrency: intent.requestedCurrencyIn,
-            path,
-            exactAmount: amountIn,
-          },
+      args: [
+        {
+          exactCurrency: intent.requestedCurrencyIn,
+          path: intent.path,
+          exactAmount: amountIn,
+        },
       ],
     });
 
