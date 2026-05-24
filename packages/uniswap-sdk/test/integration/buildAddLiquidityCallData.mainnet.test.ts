@@ -15,7 +15,7 @@ describe("buildAddLiquidityCallData (unichain rpc)", () => {
 
     const { calldata, value } = await sdk.buildAddLiquidityCallData({
       pool,
-      amount0: "100000000000000",
+      amount0: 100000000000000n,
       recipient: TEST_RECIPIENT,
       slippageTolerance: 100,
     });

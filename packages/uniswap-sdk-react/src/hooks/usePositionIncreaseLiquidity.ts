@@ -8,6 +8,7 @@ import type { Permit2BatchSignature } from "@zahastudio/uniswap-sdk";
 
 import type { UseMutationHookOptions } from "@/types/hooks";
 
+import { requirePositiveLiquidityAmounts } from "@/hooks/primitives/liquidityAmounts";
 import { useAddLiquidityPipeline, type AddLiquidityStep } from "@/hooks/primitives/useAddLiquidityPipeline";
 import { type UsePermit2SignStep } from "@/hooks/primitives/usePermit2";
 import { type UseTokenApprovalReturn } from "@/hooks/primitives/useTokenApproval";
@@ -127,12 +128,12 @@ export function usePositionIncreaseLiquidity(
       }
       assertSdkInitialized(sdk);
 
+      const amounts = requirePositiveLiquidityAmounts(amount0, amount1);
       return sdk.buildAddLiquidityCallData({
         pool: position.pool,
         tickLower: position.position.tickLower,
         tickUpper: position.position.tickUpper,
-        amount0: amount0 > 0n ? amount0.toString() : undefined,
-        amount1: amount1 > 0n ? amount1.toString() : undefined,
+        ...amounts,
         recipient: args.recipient,
         slippageTolerance: args.slippageTolerance,
         deadlineDuration: args.deadlineDuration,
