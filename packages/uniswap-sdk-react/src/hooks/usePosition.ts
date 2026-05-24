@@ -69,7 +69,7 @@ export function usePosition(params: UsePositionParams, options: UseHookOptions =
       assertSdkInitialized(sdk);
       return sdk.getPositionWithFees(tokenId);
     },
-    enabled: !!tokenId && enabled && sdk !== undefined,
+    enabled: !!tokenId && enabled,
     queryKeyHashFn: hashFn,
     refetchInterval,
   });

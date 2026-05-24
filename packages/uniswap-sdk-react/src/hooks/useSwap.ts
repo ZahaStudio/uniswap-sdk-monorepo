@@ -226,9 +226,9 @@ export function useSwap(
   const { sdk, chainId } = useUniswapSDK({ chainId: chainIdOverride });
   const { address: connectedAddress } = useAccount();
   const recipient = recipientOverride ?? connectedAddress;
-  const slippageBps = slippageBpsParam ?? sdk?.defaultSlippageTolerance ?? DEFAULT_SLIPPAGE_BPS;
+  const slippageBps = slippageBpsParam ?? sdk.defaultSlippageTolerance ?? DEFAULT_SLIPPAGE_BPS;
 
-  const wethAddress = sdk?.getContractAddress("weth") ?? zeroAddress;
+  const wethAddress = sdk.getContractAddress("weth");
   const mappedRoute = mapRoute(route, ({ poolKey, hookData }) => ({
     poolKey: {
       currency0: poolKey.currency0 as Address,
@@ -248,9 +248,9 @@ export function useSwap(
     resolvedCurrencyOut: intent.resolvedCurrencyOut,
   };
 
-  const quoteEnabled = enabled && sdk !== undefined && exactAmount > 0n;
+  const quoteEnabled = enabled && exactAmount > 0n;
   const swapEnabled = quoteEnabled && !!connectedAddress;
-  const universalRouter = sdk?.getContractAddress("universalRouter") ?? zeroAddress;
+  const universalRouter = sdk.getContractAddress("universalRouter");
 
   const quoteQuery = useQuery({
     queryKey: swapKeys.quote(mode, exactCurrency, route, exactAmount, slippageBps, !!useNativeToken, chainId),

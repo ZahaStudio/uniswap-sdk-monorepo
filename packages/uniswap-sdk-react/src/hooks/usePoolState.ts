@@ -80,7 +80,7 @@ export function usePoolState(params: UsePoolStateParams, options: UseHookOptions
         pool: await sdk.getPool(poolKey),
       };
     },
-    enabled: enabled && sdk !== undefined,
+    enabled,
     queryKeyHashFn: hashFn,
     refetchInterval,
   });
