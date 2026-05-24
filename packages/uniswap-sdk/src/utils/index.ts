@@ -9,6 +9,7 @@ export * from "@/utils/getPool";
 export * from "@/utils/getPoolKeyFromPoolId";
 export * from "@/utils/getPosition";
 export * from "@/utils/getPositionInfo";
+export * from "@/utils/getPositionWithFees";
 export * from "@/utils/getQuote";
 export * from "@/utils/getTickInfo";
 export * from "@/utils/getTokens";

@@ -1,6 +1,6 @@
 "use client";
 
-import type { GetPositionResponse, GetUncollectedFeesResponse } from "@zahastudio/uniswap-sdk";
+import type { GetPositionWithFeesResponse } from "@zahastudio/uniswap-sdk";
 
 import { useQuery, type UseQueryResult } from "@tanstack/react-query";
 import { hashFn } from "wagmi/query";
@@ -15,12 +15,7 @@ import { positionKeys } from "@/utils/queryKeys";
  * Combined query data returned by usePosition.
  * Includes the position itself and uncollected fees.
  */
-export interface UsePositionData extends GetPositionResponse {
-  /** Uncollected fees for token0 and token1 */
-  periphery: {
-    uncollectedFees: GetUncollectedFeesResponse;
-  };
-}
+export type UsePositionData = GetPositionWithFeesResponse;
 
 /**
  * Operation parameters for position hooks.
@@ -72,16 +67,7 @@ export function usePosition(params: UsePositionParams, options: UseHookOptions =
     queryKey: positionKeys.detail(tokenId, chainId),
     queryFn: async (): Promise<UsePositionData> => {
       assertSdkInitialized(sdk);
-      const [position, uncollectedFees] = await Promise.all([
-        sdk.getPosition(tokenId),
-        sdk.getUncollectedFees(tokenId),
-      ]);
-      return {
-        ...position,
-        periphery: {
-          uncollectedFees,
-        },
-      };
+      return sdk.getPositionWithFees(tokenId);
     },
     enabled: !!tokenId && enabled && !!sdk,
     queryKeyHashFn: hashFn,

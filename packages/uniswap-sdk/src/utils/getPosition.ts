@@ -3,9 +3,9 @@ import type { Currency } from "@uniswap/sdk-core";
 import { Pool, Position as V4Position } from "@uniswap/v4-sdk";
 
 import type { UniswapSDKInstance } from "@/core/sdk";
+import type { GetPositionInfoResponse } from "@/utils/getPositionInfo";
 
 import { getPositionInfo } from "@/utils/getPositionInfo";
-import { getTokens } from "@/utils/getTokens";
 
 /**
  * Complete position data with initialized SDK instances.
@@ -50,38 +50,26 @@ export async function getPosition(
   instance: UniswapSDKInstance,
   options: GetPositionOptions = {},
 ): Promise<GetPositionResponse> {
-  // Get position info (includes slot0 and poolLiquidity to avoid redundant calls)
   const positionInfo = await getPositionInfo(tokenId, instance);
+  return buildPositionFromInfo(positionInfo, options);
+}
 
+export function buildPositionFromInfo(
+  positionInfo: GetPositionInfoResponse,
+  options: GetPositionOptions = {},
+): GetPositionResponse {
   const { poolKey, liquidity, tickLower, tickUpper, slot0, poolLiquidity } = positionInfo;
-  const { currency0: currency0Address, currency1: currency1Address, fee, tickSpacing, hooks } = poolKey;
+  const { fee, tickSpacing, hooks } = poolKey;
 
-  // Validate that position has liquidity
   if (liquidity === 0n && !options.allowZeroLiquidity) {
     throw new Error("Position has no liquidity");
   }
 
-  // Get token instances
-  const tokens = await getTokens(
-    {
-      addresses: [currency0Address as `0x${string}`, currency1Address as `0x${string}`],
-    },
-    instance,
-  );
+  const { currency0, currency1 } = positionInfo;
 
-  if (!tokens || tokens.length < 2) {
-    throw new Error("Failed to fetch token instances");
-  }
-
-  const [currency0, currency1] = tokens;
-
-  // Compute pool ID
   const poolId = Pool.getPoolId(currency0, currency1, fee, tickSpacing, hooks) as `0x${string}`;
-
-  // Extract slot0 data (already fetched in getPositionInfo)
   const [sqrtPriceX96, tick] = slot0;
 
-  // Create Pool instance with current state
   const pool = new Pool(
     currency0,
     currency1,
@@ -93,7 +81,6 @@ export async function getPosition(
     tick,
   );
 
-  // Create Position instance
   const position = new V4Position({
     pool,
     liquidity: liquidity.toString(),
@@ -107,7 +94,7 @@ export async function getPosition(
     currency0,
     currency1,
     poolId,
-    tokenId,
+    tokenId: positionInfo.tokenId,
     currentTick: Number(tick),
   };
 }
