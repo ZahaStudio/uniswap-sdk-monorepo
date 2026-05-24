@@ -10,8 +10,9 @@ import {
   calculateMinimumOutput,
   mapRoute,
   type QuoteResponse,
-  resolveSwapCurrencyMeta,
+  resolveSwapIntent,
   type SwapMeta,
+  type SwapMode,
   type SwapQuoteParams,
   type SwapRoute,
   type WalletBatchCall,
@@ -60,8 +61,6 @@ interface UseSwapExactOutputParams extends UseSwapCommonParams {
 
 export type UseSwapParams = UseSwapExactInputParams | UseSwapExactOutputParams;
 
-type SwapMode = "exactInput" | "exactOutput";
-
 export interface ExactInputQuoteData extends QuoteResponse {
   minAmountOut: bigint;
 }
@@ -97,10 +96,6 @@ export interface UseSwapReturn<TMode extends SwapMode = "exactInput"> {
   reset: () => void;
 }
 
-function isExactOutputParams(params: UseSwapParams): params is UseSwapExactOutputParams {
-  return params.exactOutput !== undefined && params.exactOutput !== null;
-}
-
 function isExactOutputQuoteData(quote: QuoteData): quote is ExactOutputQuoteData {
   return "maxAmountIn" in quote;
 }
@@ -122,10 +117,6 @@ export function useSwap(
   const { sdk, chainId } = useUniswapSDK({ chainId: chainIdOverride });
   const { address: connectedAddress } = useAccount();
   const recipient = recipientOverride ?? connectedAddress;
-  const exactOutput = isExactOutputParams(params);
-  const mode: SwapMode = exactOutput ? "exactOutput" : "exactInput";
-  const exactAmount = exactOutput ? params.exactOutput.amount : params.exactInput.amount;
-  const exactCurrency = exactOutput ? params.exactOutput.currency : params.exactInput.currency;
   const slippageBps = slippageBpsParam ?? sdk.defaultSlippageTolerance;
 
   const wethAddress = sdk.getContractAddress("weth");
@@ -139,10 +130,13 @@ export function useSwap(
     },
     hookData,
   }));
-  const currencyMeta = resolveSwapCurrencyMeta({ ...params, wethAddress });
+  const intent = resolveSwapIntent({ ...params, route: mappedRoute, wethAddress });
+  const mode: SwapMode = intent.mode;
+  const exactAmount = intent.exactAmount;
+  const exactCurrency = intent.exactCurrency;
   const meta: SwapMeta = {
-    resolvedCurrencyIn: currencyMeta.resolvedCurrencyIn,
-    resolvedCurrencyOut: currencyMeta.resolvedCurrencyOut,
+    resolvedCurrencyIn: intent.resolvedCurrencyIn,
+    resolvedCurrencyOut: intent.resolvedCurrencyOut,
   };
 
   const quoteEnabled = enabled && exactAmount > 0n;
@@ -155,30 +149,30 @@ export function useSwap(
       assertSdkInitialized(sdk);
 
       if (exactAmount === 0n) {
-        throw new Error(`${exactOutput ? "Output" : "Input"} amount must be greater than zero`);
+        throw new Error(`${intent.mode === "exactOutput" ? "Output" : "Input"} amount must be greater than zero`);
       }
 
-      const quoteParams: SwapQuoteParams = exactOutput
+      const quoteParams: SwapQuoteParams = intent.mode === "exactOutput"
         ? {
             route: mappedRoute,
             exactOutput: {
-              currency: params.exactOutput.currency,
-              amount: params.exactOutput.amount.toString(),
+              currency: intent.exactCurrency,
+              amount: intent.exactAmount.toString(),
             },
             useNativeToken,
           }
         : {
             route: mappedRoute,
             exactInput: {
-              currency: params.exactInput.currency,
-              amount: params.exactInput.amount.toString(),
+              currency: intent.exactCurrency,
+              amount: intent.exactAmount.toString(),
             },
             useNativeToken,
           };
 
       const quote = await sdk.getQuote(quoteParams);
 
-      if (exactOutput) {
+      if (intent.mode === "exactOutput") {
         return {
           ...quote,
           maxAmountIn: calculateMaximumInput(quote.amountIn, slippageBps),
@@ -210,11 +204,11 @@ export function useSwap(
     },
   );
 
-  const permit2Amount = exactOutput
+  const permit2Amount = intent.mode === "exactOutput"
     ? quote && isExactOutputQuoteData(quote)
       ? quote.maxAmountIn
       : 0n
-    : params.exactInput.amount;
+    : intent.exactAmount;
 
   const permit2 = usePermit2(
     {
@@ -244,15 +238,16 @@ export function useSwap(
         throw new Error("Quote not available");
       }
 
-      if (exactOutput && !isExactOutputQuoteData(quote)) {
+      if (intent.mode === "exactOutput" && !isExactOutputQuoteData(quote)) {
         throw new Error("Exact-output quote not available");
       }
 
-      if (!exactOutput && !isExactInputQuoteData(quote)) {
+      if (intent.mode === "exactInput" && !isExactInputQuoteData(quote)) {
         throw new Error("Exact-input quote not available");
       }
 
-      const maxSpendAmount = exactOutput ? (quote as ExactOutputQuoteData).maxAmountIn : params.exactInput.amount;
+      const maxSpendAmount =
+        intent.mode === "exactOutput" ? (quote as ExactOutputQuoteData).maxAmountIn : intent.exactAmount;
 
       if (inputBalance !== undefined && maxSpendAmount > inputBalance) {
         throw new Error("Insufficient balance for swap amount");
@@ -268,12 +263,12 @@ export function useSwap(
       const resolvedRoute = mapRoute(route, (hop, index) => ({ pool: pools[index]!, hookData: hop.hookData }));
 
       let swapCallData: { calldata: Hex; value: string };
-      if (exactOutput) {
+      if (intent.mode === "exactOutput") {
         const exactOutputQuote = quote as ExactOutputQuoteData;
         swapCallData = await sdk.buildSwapCallData({
           route: resolvedRoute,
           exactOutput: {
-            currency: params.exactOutput.currency,
+            currency: intent.exactCurrency,
             amount: exactOutputQuote.amountOut,
           },
           maxAmountIn: exactOutputQuote.maxAmountIn,
@@ -286,8 +281,8 @@ export function useSwap(
         swapCallData = await sdk.buildSwapCallData({
           route: resolvedRoute,
           exactInput: {
-            currency: params.exactInput.currency,
-            amount: params.exactInput.amount,
+            currency: intent.exactCurrency,
+            amount: intent.exactAmount,
           },
           minAmountOut: exactInputQuote.minAmountOut,
           recipient: recipient ?? connectedAddress,
@@ -304,9 +299,8 @@ export function useSwap(
     },
     [
       connectedAddress,
-      exactOutput,
+      intent,
       inputBalance,
-      params,
       permit2.permit2,
       quote,
       recipient,

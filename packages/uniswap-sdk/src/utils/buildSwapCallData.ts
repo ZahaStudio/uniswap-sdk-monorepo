@@ -8,7 +8,7 @@ import { encodeFunctionData, isHex, zeroAddress } from "viem";
 
 import type { UniswapSDKInstance } from "@/core/sdk";
 
-import { hasExactOutputAmount, resolveSwapCurrencyMeta, routeWithPoolsToSwapRoute } from "@/internal/swap";
+import { resolveSwapIntent, routeWithPoolsToSwapRoute, type SwapIntent } from "@/internal/swap";
 import { getDefaultDeadline } from "@/utils/getDefaultDeadline";
 import { resolveSwapRouteExactInput, resolveSwapRouteExactOutput, type SwapRouteWithPools } from "@/utils/swapRoute";
 
@@ -82,21 +82,20 @@ export async function buildSwapCallData(
   instance: UniswapSDKInstance,
 ): Promise<BuildSwapCallDataResult> {
   const { route, permit2Signature, recipient, deadlineDuration, useNativeToken } = params;
-  const swapPlan = resolveSwapPlan(params);
-
   const v4Planner = new V4Planner();
   const routePlanner = new RoutePlanner();
   const routeWithPoolKeys = routeWithPoolsToSwapRoute(route);
+  const intent = resolveSwapIntent({ ...params, route: routeWithPoolKeys, wethAddress: instance.contracts.weth });
+  const swapPlan = resolveSwapPlan(intent, params);
   const inputPool = route[0].pool;
   const outputHop = route.at(-1);
   if (outputHop === undefined) {
     throw new Error("Swap route must contain at least one hop.");
   }
   const outputPool = outputHop.pool;
-  const meta = resolveSwapCurrencyMeta({ ...params, route: routeWithPoolKeys, wethAddress: instance.contracts.weth });
 
-  const inputCurrency = meta.requestedCurrencyIn;
-  const outputCurrency = meta.requestedCurrencyOut;
+  const inputCurrency = intent.requestedCurrencyIn;
+  const outputCurrency = intent.requestedCurrencyOut;
 
   const inputCurrencyObject = getCurrencyFromPool(inputPool, inputCurrency);
   const outputCurrencyObject = getCurrencyFromPool(outputPool, outputCurrency);
@@ -187,10 +186,10 @@ function getInputCurrencyPaymentAmount(swapPlan: SwapPlan): bigint {
   return swapPlan.tradeType === "exactInput" ? swapPlan.amountIn : swapPlan.maxAmountIn;
 }
 
-function resolveSwapPlan(params: BuildSwapCallDataArgs): SwapPlan {
-  if (hasExactOutputAmount(params.exactOutput)) {
-    const { amount } = params.exactOutput;
-    const { maxAmountIn } = params;
+function resolveSwapPlan(intent: SwapIntent<bigint>, params: BuildSwapCallDataArgs): SwapPlan {
+  if (intent.mode === "exactOutput") {
+    const amount = intent.exactAmount;
+    const maxAmountIn = "maxAmountIn" in params ? params.maxAmountIn : undefined;
 
     if (amount <= 0n) {
       throw new Error(`Invalid exactOutput.amount: ${amount}. Must be a positive value.`);
@@ -212,13 +211,11 @@ function resolveSwapPlan(params: BuildSwapCallDataArgs): SwapPlan {
     };
   }
 
-  const { exactInput, minAmountOut } = params;
-  if (exactInput === undefined) {
-    throw new Error("Missing exactInput parameters.");
-  }
+  const minAmountOut = "minAmountOut" in params ? params.minAmountOut : undefined;
+  const amount = intent.exactAmount;
 
-  if (exactInput.amount <= 0n) {
-    throw new Error(`Invalid exactInput.amount: ${exactInput.amount}. Must be a positive value.`);
+  if (amount <= 0n) {
+    throw new Error(`Invalid exactInput.amount: ${amount}. Must be a positive value.`);
   }
 
   if (minAmountOut === undefined) {
@@ -231,7 +228,7 @@ function resolveSwapPlan(params: BuildSwapCallDataArgs): SwapPlan {
 
   return {
     tradeType: "exactInput",
-    amountIn: exactInput.amount,
+    amountIn: amount,
     minAmountOut,
     unwrapAmountMinimum: minAmountOut,
   };
