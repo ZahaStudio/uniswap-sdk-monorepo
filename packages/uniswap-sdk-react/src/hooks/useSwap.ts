@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback } from "react";
+import { useCallback, useMemo } from "react";
 
 import type { Address, Hex } from "viem";
 
@@ -222,6 +222,12 @@ export function useSwap(
 ): UseSwapReturn<"exactInput" | "exactOutput"> {
   const { route, recipient: recipientOverride, slippageBps: slippageBpsParam, useNativeToken } = params;
   const { enabled = true, refetchInterval = false, chainId: chainIdOverride } = options;
+  const exactInput = params.exactInput;
+  const exactOutput = params.exactOutput;
+  const exactInputCurrency = exactInput?.currency;
+  const exactInputAmount = exactInput?.amount;
+  const exactOutputCurrency = exactOutput?.currency;
+  const exactOutputAmount = exactOutput?.amount;
 
   const { sdk, chainId } = useUniswapSDK({ chainId: chainIdOverride });
   const { address: connectedAddress } = useAccount();
@@ -229,17 +235,55 @@ export function useSwap(
   const slippageBps = slippageBpsParam ?? sdk.defaultSlippageTolerance ?? DEFAULT_SLIPPAGE_BPS;
 
   const wethAddress = sdk.getContractAddress("weth");
-  const mappedRoute = mapRoute(route, ({ poolKey, hookData }) => ({
-    poolKey: {
-      currency0: poolKey.currency0 as Address,
-      currency1: poolKey.currency1 as Address,
-      fee: poolKey.fee,
-      tickSpacing: poolKey.tickSpacing,
-      hooks: poolKey.hooks as Address,
-    },
-    hookData,
-  }));
-  const intent = resolveSwapIntent({ ...params, route: mappedRoute, wethAddress });
+  const mappedRoute = useMemo(
+    () =>
+      mapRoute(route, ({ poolKey, hookData }) => ({
+        poolKey: {
+          currency0: poolKey.currency0 as Address,
+          currency1: poolKey.currency1 as Address,
+          fee: poolKey.fee,
+          tickSpacing: poolKey.tickSpacing,
+          hooks: poolKey.hooks as Address,
+        },
+        hookData,
+      })),
+    [route],
+  );
+  const intent = useMemo(() => {
+    if (exactOutputCurrency && exactOutputAmount !== undefined) {
+      return resolveSwapIntent({
+        route: mappedRoute,
+        exactOutput: {
+          currency: exactOutputCurrency,
+          amount: exactOutputAmount,
+        },
+        useNativeToken,
+        wethAddress,
+      });
+    }
+
+    if (exactInputCurrency && exactInputAmount !== undefined) {
+      return resolveSwapIntent({
+        route: mappedRoute,
+        exactInput: {
+          currency: exactInputCurrency,
+          amount: exactInputAmount,
+        },
+        useNativeToken,
+        wethAddress,
+      });
+    }
+
+    throw new Error("Missing swap parameters: provide either exactInput or exactOutput.");
+  }, [
+    exactInputAmount,
+    exactInputCurrency,
+    exactOutputAmount,
+    exactOutputCurrency,
+    mappedRoute,
+    useNativeToken,
+    wethAddress,
+  ]);
   const mode: SwapMode = intent.mode;
   const exactAmount = intent.exactAmount;
   const exactCurrency = intent.exactCurrency;
@@ -284,11 +328,12 @@ export function useSwap(
     },
   );
 
-  const permit2Amount = intent.mode === "exactOutput"
-    ? quote && isExactOutputQuoteData(quote)
-      ? quote.maxAmountIn
-      : 0n
-    : intent.exactAmount;
+  const permit2Amount =
+    intent.mode === "exactOutput"
+      ? quote && isExactOutputQuoteData(quote)
+        ? quote.maxAmountIn
+        : 0n
+      : intent.exactAmount;
 
   const permit2 = usePermit2(
     {

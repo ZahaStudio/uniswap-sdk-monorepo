@@ -294,7 +294,7 @@ const { calldata, value } = await sdk.buildAddLiquidityCallData({
 - Tick values must be multiples of `pool.tickSpacing`
 - `tickLower` must be < `tickUpper`
 
-**Returns:** `Promise<{ calldata: string, value: string }>` — calldata for PositionManager, value is native currency to send (stringified bigint).
+**Returns:** `Promise<{ calldata: Hex, value: string }>` — calldata for PositionManager, value is native currency to send (stringified bigint).
 
 ---
 
@@ -319,7 +319,7 @@ const { calldata, value } = await sdk.buildRemoveLiquidityCallData({
 | `slippageTolerance`   | `number` | No       | BPS (default: SDK default)   |
 | `deadlineDuration`    | `number` | No       | Seconds from now             |
 
-**Returns:** `Promise<{ calldata: string, value: string }>`
+**Returns:** `Promise<{ calldata: Hex, value: string }>`
 
 ---
 
@@ -342,7 +342,7 @@ const { calldata, value } = await sdk.buildCollectFeesCallData({
 | `recipient`        | `Address` | Yes      | Fee recipient address |
 | `deadlineDuration` | `number`  | No       | Seconds from now      |
 
-**Returns:** `Promise<{ calldata: string, value: string }>`
+**Returns:** `Promise<{ calldata: Hex, value: string }>`
 
 This builder currently encodes fee collection with empty hook data (`"0x"`). Positions in custom hooked pools that require non-empty hook data for collection are not supported by this helper yet.
 

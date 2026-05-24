@@ -203,9 +203,11 @@ interface BuildAddLiquidityArgs {
 
 ### `BuildCallDataResult`
 
+`calldata` is viem `Hex`-typed encoded transaction data returned by the SDK.
+
 ```ts
 interface BuildCallDataResult {
-  calldata: string; // Encoded calldata
+  calldata: Hex; // Encoded calldata returned by the SDK
   value: string; // Native currency to send (stringified bigint)
 }
 ```
