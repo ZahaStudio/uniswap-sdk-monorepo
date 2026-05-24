@@ -4,12 +4,15 @@ import { useCallback } from "react";
 
 import type { Hex } from "viem";
 
+import { useQueryClient } from "@tanstack/react-query";
+
 import type { UseMutationHookOptions } from "@/types/hooks";
 
 import { useTransaction, type UseTransactionReturn } from "@/hooks/primitives/useTransaction";
-import { usePosition, type UsePositionParams } from "@/hooks/usePosition";
+import { type UsePositionParams } from "@/hooks/usePosition";
 import { useUniswapSDK } from "@/hooks/useUniswapSDK";
 import { assertSdkInitialized } from "@/utils/assertions";
+import { positionKeys } from "@/utils/queryKeys";
 
 /**
  * Arguments for removing liquidity from a position.
@@ -41,8 +44,7 @@ export interface UsePositionRemoveLiquidityReturn {
 /**
  * Hook to remove liquidity from a Uniswap v4 position.
  *
- * Internally loads the position via `usePosition` and automatically
- * refetches position data when the transaction confirms.
+ * Automatically invalidates cached position data when the transaction confirms.
  *
  * @param params - Operation parameters: tokenId
  * @param options - Configuration options
@@ -64,7 +66,7 @@ export function usePositionRemoveLiquidity(
   const { chainId: overrideChainId, onSuccess } = options;
 
   const { sdk, chainId } = useUniswapSDK({ chainId: overrideChainId });
-  const { query } = usePosition(params, { chainId });
+  const queryClient = useQueryClient();
 
   const transaction = useTransaction({ chainId });
 
@@ -86,12 +88,12 @@ export function usePositionRemoveLiquidity(
         value: BigInt(value),
       });
 
-      await query.refetch();
+      await queryClient.invalidateQueries({ queryKey: positionKeys.detail(tokenId, chainId) });
       onSuccess?.();
 
       return hash;
     },
-    [sdk, tokenId, transaction, query, onSuccess],
+    [sdk, tokenId, transaction, queryClient, chainId, onSuccess],
   );
 
   return { execute, transaction };
