@@ -2,7 +2,7 @@
 
 import { useCallback, useMemo } from "react";
 
-import type { PoolKey } from "@zahastudio/uniswap-sdk";
+import type { Permit2BatchSignature, PoolKey } from "@zahastudio/uniswap-sdk";
 import type { Address, Hex } from "viem";
 
 import { type UseQueryResult } from "@tanstack/react-query";
@@ -231,7 +231,7 @@ export function useCreatePosition(
   }, [poolQuery.data, tickRange, amount0, amount1]);
 
   const buildCalldata = useCallback(
-    async ({ batchPermit, args }: { batchPermit: unknown; args: CreatePositionArgs }) => {
+    async ({ batchPermit, args }: { batchPermit: Permit2BatchSignature | undefined; args: CreatePositionArgs }) => {
       if (!poolQuery.data) {
         throw new Error("Pool not loaded. Wait for pool query to complete before creating a position.");
       }
@@ -250,9 +250,7 @@ export function useCreatePosition(
         recipient: args.recipient,
         slippageTolerance: args.slippageTolerance,
         deadlineDuration: args.deadlineDuration,
-        permit2BatchSignature: batchPermit as Parameters<
-          typeof sdk.buildAddLiquidityCallData
-        >[0]["permit2BatchSignature"],
+        permit2BatchSignature: batchPermit,
       });
     },
     [poolQuery.data, tickRange, sdk, amount0, amount1],

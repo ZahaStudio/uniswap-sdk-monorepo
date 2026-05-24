@@ -82,7 +82,7 @@ export function usePositionRemoveLiquidity(
 
       const { hash } = await transaction.sendTransactionAndConfirm({
         to: positionManager,
-        data: calldata as Hex,
+        data: calldata,
         value: BigInt(value),
       });
 

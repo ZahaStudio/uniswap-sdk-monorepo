@@ -257,7 +257,7 @@ export function usePermit2(params: UsePermit2Params, options: UsePermit2Options 
         domain: prepareResult.toSign.domain,
         types: prepareResult.toSign.types,
         primaryType: prepareResult.toSign.primaryType,
-        message: prepareResult.toSign.message as unknown as Record<string, unknown>,
+        message: prepareResult.toSign.message,
       });
 
       const result: Permit2SignedResult = {

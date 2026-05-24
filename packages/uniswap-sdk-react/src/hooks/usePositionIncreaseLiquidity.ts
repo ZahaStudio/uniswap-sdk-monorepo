@@ -4,6 +4,8 @@ import { useCallback } from "react";
 
 import type { Address, Hex } from "viem";
 
+import type { Permit2BatchSignature } from "@zahastudio/uniswap-sdk";
+
 import type { UseMutationHookOptions } from "@/types/hooks";
 
 import { useAddLiquidityPipeline, type AddLiquidityStep } from "@/hooks/primitives/useAddLiquidityPipeline";
@@ -119,7 +121,7 @@ export function usePositionIncreaseLiquidity(
   }, [query, onSuccess]);
 
   const buildCalldata = useCallback(
-    async ({ batchPermit, args }: { batchPermit: unknown; args: IncreaseLiquidityArgs }) => {
+    async ({ batchPermit, args }: { batchPermit: Permit2BatchSignature | undefined; args: IncreaseLiquidityArgs }) => {
       if (!position) {
         throw new Error("Position not loaded. Wait for query to complete before increasing liquidity.");
       }
@@ -134,9 +136,7 @@ export function usePositionIncreaseLiquidity(
         recipient: args.recipient,
         slippageTolerance: args.slippageTolerance,
         deadlineDuration: args.deadlineDuration,
-        permit2BatchSignature: batchPermit as Parameters<
-          typeof sdk.buildAddLiquidityCallData
-        >[0]["permit2BatchSignature"],
+        permit2BatchSignature: batchPermit,
       });
     },
     [position, sdk, amount0, amount1],

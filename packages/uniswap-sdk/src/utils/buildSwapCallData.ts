@@ -1,4 +1,4 @@
-import type { BatchPermitOptions, Pool } from "@uniswap/v4-sdk";
+import type { Pool } from "@uniswap/v4-sdk";
 import type { Address, Hex } from "viem";
 
 import { CommandType, ROUTER_AS_RECIPIENT, RoutePlanner } from "@uniswap/universal-router-sdk";
@@ -10,6 +10,7 @@ import type { UniswapSDKInstance } from "@/core/sdk";
 
 import { resolveSwapIntent, routeWithPoolsToSwapRoute, type SwapIntent } from "@/internal/swap";
 import { getDefaultDeadline } from "@/utils/getDefaultDeadline";
+import type { Permit2BatchSignature } from "@/utils/preparePermit2BatchData";
 import { resolveSwapRouteExactInput, resolveSwapRouteExactOutput, type SwapRouteWithPools } from "@/utils/swapRoute";
 
 /**
@@ -22,7 +23,7 @@ interface BuildSwapCallDataCommonArgs {
   /** Deadline duration in seconds from now. Defaults to the SDK instance's `defaultDeadline`. */
   deadlineDuration?: number;
   /** Optional Permit2 batch signature for token approval */
-  permit2Signature?: BatchPermitOptions;
+  permit2Signature?: Permit2BatchSignature;
   /** When true, wraps/unwraps the native token for WETH-denominated pools. */
   useNativeToken?: boolean;
 }
@@ -129,9 +130,7 @@ export async function buildSwapCallData(
     ]);
   }
 
-  const settleAmount = sendsNativeInput
-    ? (inputCurrencyPaymentAmount.toString() as unknown as Parameters<typeof v4Planner.addSettle>[2])
-    : undefined;
+  const settleAmount = sendsNativeInput ? toPlannerAmount(inputCurrencyPaymentAmount) : undefined;
   v4Planner.addSettle(inputCurrencyObject, !sendsNativeInput, settleAmount);
   v4Planner.addTake(outputCurrencyObject, unwrapOutput ? ROUTER_AS_RECIPIENT : recipient);
 
@@ -184,6 +183,11 @@ export async function buildSwapCallData(
 
 function getInputCurrencyPaymentAmount(swapPlan: SwapPlan): bigint {
   return swapPlan.tradeType === "exactInput" ? swapPlan.amountIn : swapPlan.maxAmountIn;
+}
+
+function toPlannerAmount(amount: bigint): Parameters<V4Planner["addSettle"]>[2] {
+  // V4Planner forwards this value into ABI encoding and accepts scalar strings at runtime.
+  return amount.toString() as never;
 }
 
 function resolveSwapPlan(intent: SwapIntent<bigint>, params: BuildSwapCallDataArgs): SwapPlan {

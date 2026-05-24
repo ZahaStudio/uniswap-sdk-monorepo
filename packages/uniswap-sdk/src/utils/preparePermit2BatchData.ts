@@ -8,6 +8,8 @@ import type { UniswapSDKInstance } from "@/core/sdk";
 
 import { getDefaultDeadline } from "@/utils/getDefaultDeadline";
 
+export type Permit2BatchSignature = BatchPermitOptions;
+
 /**
  * Base interface for Permit2 data
  */
@@ -50,7 +52,7 @@ interface BasePermit2DataResult {
     /** Primary type of the permit2 data */
     primaryType: "PermitBatch";
     /** Message of the permit2 data (PermitBatch values for wagmi signTypedData) */
-    message: PermitBatch;
+    message: PermitBatch & Record<string, unknown>;
   };
 }
 
@@ -59,7 +61,7 @@ interface BasePermit2DataResult {
  */
 export interface PreparePermit2BatchDataResult extends BasePermit2DataResult {
   /** Function to build the permit2 batch data with a signature */
-  buildPermit2BatchDataWithSignature: (signature: string | Hex) => BatchPermitOptions;
+  buildPermit2BatchDataWithSignature: (signature: string | Hex) => Permit2BatchSignature;
   /** Permit2 batch data */
   permitBatch: PermitBatch;
 }
@@ -192,7 +194,7 @@ export async function preparePermit2BatchData(
     values: PermitBatch;
   };
 
-  const buildPermit2BatchDataWithSignature = (signature: string | Hex): BatchPermitOptions => {
+  const buildPermit2BatchDataWithSignature = (signature: string | Hex): Permit2BatchSignature => {
     return {
       owner,
       permitBatch,
@@ -209,7 +211,7 @@ export async function preparePermit2BatchData(
       types,
       values,
       primaryType: "PermitBatch",
-      message: values,
+      message: values as PermitBatch & Record<string, unknown>,
     },
   };
 }

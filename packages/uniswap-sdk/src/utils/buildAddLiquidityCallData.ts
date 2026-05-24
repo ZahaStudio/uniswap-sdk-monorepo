@@ -1,5 +1,5 @@
-import type { BatchPermitOptions, Pool } from "@uniswap/v4-sdk";
-import type { Address } from "viem";
+import type { Pool } from "@uniswap/v4-sdk";
+import type { Address, Hex } from "viem";
 
 import { encodeSqrtRatioX96, nearestUsableTick, TickMath } from "@uniswap/v3-sdk";
 import { Position, V4PositionManager } from "@uniswap/v4-sdk";
@@ -7,7 +7,9 @@ import { Position, V4PositionManager } from "@uniswap/v4-sdk";
 import type { UniswapSDKInstance } from "@/core/sdk";
 
 import { assertBasisPoints, percentFromBips } from "@/helpers/percent";
+import { toHexCalldata } from "@/utils/calldata";
 import { getDefaultDeadline } from "@/utils/getDefaultDeadline";
+import type { Permit2BatchSignature } from "@/utils/preparePermit2BatchData";
 
 /**
  * Parameters for building add liquidity call data.
@@ -61,7 +63,7 @@ export interface BuildAddLiquidityArgs {
   /**
    * Optional Permit2 batch signature for token approvals.
    */
-  permit2BatchSignature?: BatchPermitOptions;
+  permit2BatchSignature?: Permit2BatchSignature;
 }
 
 /**
@@ -70,7 +72,7 @@ export interface BuildAddLiquidityArgs {
  */
 export interface BuildCallDataResult {
   /** Encoded calldata for the transaction */
-  calldata: string;
+  calldata: Hex;
   /** Amount of native currency to send with the transaction (stringified bigint) */
   value: string;
 }
@@ -222,7 +224,7 @@ export async function buildAddLiquidityCallData(
     throw new Error("Invalid input: at least one of amount0 or amount1 must be defined.");
   }
 
-  return V4PositionManager.addCallParameters(position, {
+  const result = V4PositionManager.addCallParameters(position, {
     recipient,
     deadline: deadline.toString(),
     slippageTolerance: slippagePercent,
@@ -231,4 +233,9 @@ export async function buildAddLiquidityCallData(
     useNative: pool.currency0.isNative ? pool.currency0 : undefined, // Only token0 can be native
     batchPermit: permit2BatchSignature,
   });
+
+  return {
+    ...result,
+    calldata: toHexCalldata(result.calldata),
+  };
 }

@@ -6,6 +6,7 @@ import type { UniswapSDKInstance } from "@/core/sdk";
 import type { BuildCallDataResult } from "@/utils/buildAddLiquidityCallData";
 
 import { percentFromBips } from "@/helpers/percent";
+import { toHexCalldata } from "@/utils/calldata";
 import { getDefaultDeadline } from "@/utils/getDefaultDeadline";
 import { getPosition } from "@/utils/getPosition";
 
@@ -60,11 +61,16 @@ export async function buildCollectFeesCallData(
 
   const deadline = (await getDefaultDeadline(instance, deadlineDuration)).toString();
 
-  return V4PositionManager.collectCallParameters(positionData.position, {
+  const result = V4PositionManager.collectCallParameters(positionData.position, {
     tokenId,
     recipient,
     slippageTolerance: percentFromBips(0),
     deadline,
     hookData: "0x",
   });
+
+  return {
+    ...result,
+    calldata: toHexCalldata(result.calldata),
+  };
 }
