@@ -174,8 +174,8 @@ const permit2Signature = permitData.buildPermit2BatchDataWithSignature(signature
 // Build calldata
 const { calldata, value } = await sdk.buildAddLiquidityCallData({
   pool,
-  amount0: "1000000", // 1 USDC (6 decimals)
-  amount1: "500000000000000000", // 0.5 WETH (18 decimals)
+  amount0: 1000000n, // 1 USDC (6 decimals)
+  amount1: 500000000000000000n, // 0.5 WETH (18 decimals)
   recipient: account.address,
   tickLower: -887220, // full range
   tickUpper: 887220,

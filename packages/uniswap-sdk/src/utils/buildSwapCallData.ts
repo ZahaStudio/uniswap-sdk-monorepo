@@ -1,4 +1,4 @@
-import type { BatchPermitOptions, Pool } from "@uniswap/v4-sdk";
+import type { Pool } from "@uniswap/v4-sdk";
 import type { Address, Hex } from "viem";
 
 import { CommandType, ROUTER_AS_RECIPIENT, RoutePlanner } from "@uniswap/universal-router-sdk";
@@ -8,9 +8,10 @@ import { encodeFunctionData, isHex, zeroAddress } from "viem";
 
 import type { UniswapSDKInstance } from "@/core/sdk";
 
-import { hasExactOutputAmount, resolveSwapCurrencyMeta, routeWithPoolsToSwapRoute } from "@/internal/swap";
+import { resolveSwapIntent, routeWithPoolsToSwapRoute, type SwapIntent } from "@/internal/swap";
 import { getDefaultDeadline } from "@/utils/getDefaultDeadline";
-import { resolveSwapRouteExactInput, resolveSwapRouteExactOutput, type SwapRouteWithPools } from "@/utils/swapRoute";
+import type { Permit2BatchSignature } from "@/utils/preparePermit2BatchData";
+import type { SwapRouteWithPools } from "@/utils/swapRoute";
 
 /**
  * Parameters for building a v4 swap
@@ -22,7 +23,7 @@ interface BuildSwapCallDataCommonArgs {
   /** Deadline duration in seconds from now. Defaults to the SDK instance's `defaultDeadline`. */
   deadlineDuration?: number;
   /** Optional Permit2 batch signature for token approval */
-  permit2Signature?: BatchPermitOptions;
+  permit2Signature?: Permit2BatchSignature;
   /** When true, wraps/unwraps the native token for WETH-denominated pools. */
   useNativeToken?: boolean;
 }
@@ -82,21 +83,20 @@ export async function buildSwapCallData(
   instance: UniswapSDKInstance,
 ): Promise<BuildSwapCallDataResult> {
   const { route, permit2Signature, recipient, deadlineDuration, useNativeToken } = params;
-  const swapPlan = resolveSwapPlan(params);
-
   const v4Planner = new V4Planner();
   const routePlanner = new RoutePlanner();
   const routeWithPoolKeys = routeWithPoolsToSwapRoute(route);
+  const intent = resolveSwapIntent({ ...params, route: routeWithPoolKeys, wethAddress: instance.contracts.weth });
+  const swapPlan = resolveSwapPlan(intent, params);
   const inputPool = route[0].pool;
   const outputHop = route.at(-1);
   if (outputHop === undefined) {
     throw new Error("Swap route must contain at least one hop.");
   }
   const outputPool = outputHop.pool;
-  const meta = resolveSwapCurrencyMeta({ ...params, route: routeWithPoolKeys, wethAddress: instance.contracts.weth });
 
-  const inputCurrency = meta.requestedCurrencyIn;
-  const outputCurrency = meta.requestedCurrencyOut;
+  const inputCurrency = intent.requestedCurrencyIn;
+  const outputCurrency = intent.requestedCurrencyOut;
 
   const inputCurrencyObject = getCurrencyFromPool(inputPool, inputCurrency);
   const outputCurrencyObject = getCurrencyFromPool(outputPool, outputCurrency);
@@ -109,30 +109,26 @@ export async function buildSwapCallData(
   const inputCurrencyPaymentAmount = getInputCurrencyPaymentAmount(swapPlan);
 
   if (swapPlan.tradeType === "exactOutput") {
-    const { path } = resolveSwapRouteExactOutput(outputCurrency, routeWithPoolKeys);
     v4Planner.addAction(Actions.SWAP_EXACT_OUT, [
       {
         currencyOut: outputCurrency,
-        path,
+        path: intent.path,
         amountOut: swapPlan.amountOut.toString(),
         amountInMaximum: swapPlan.maxAmountIn.toString(),
       },
     ]);
   } else {
-    const { path } = resolveSwapRouteExactInput(inputCurrency, routeWithPoolKeys);
     v4Planner.addAction(Actions.SWAP_EXACT_IN, [
       {
         currencyIn: inputCurrency,
-        path,
+        path: intent.path,
         amountIn: swapPlan.amountIn.toString(),
         amountOutMinimum: swapPlan.minAmountOut.toString(),
       },
     ]);
   }
 
-  const settleAmount = sendsNativeInput
-    ? (inputCurrencyPaymentAmount.toString() as unknown as Parameters<typeof v4Planner.addSettle>[2])
-    : undefined;
+  const settleAmount = sendsNativeInput ? toPlannerAmount(inputCurrencyPaymentAmount) : undefined;
   v4Planner.addSettle(inputCurrencyObject, !sendsNativeInput, settleAmount);
   v4Planner.addTake(outputCurrencyObject, unwrapOutput ? ROUTER_AS_RECIPIENT : recipient);
 
@@ -187,10 +183,15 @@ function getInputCurrencyPaymentAmount(swapPlan: SwapPlan): bigint {
   return swapPlan.tradeType === "exactInput" ? swapPlan.amountIn : swapPlan.maxAmountIn;
 }
 
-function resolveSwapPlan(params: BuildSwapCallDataArgs): SwapPlan {
-  if (hasExactOutputAmount(params.exactOutput)) {
-    const { amount } = params.exactOutput;
-    const { maxAmountIn } = params;
+function toPlannerAmount(amount: bigint): Parameters<V4Planner["addSettle"]>[2] {
+  // V4Planner forwards this value into ABI encoding and accepts scalar strings at runtime.
+  return amount.toString() as never;
+}
+
+function resolveSwapPlan(intent: SwapIntent<bigint>, params: BuildSwapCallDataArgs): SwapPlan {
+  if (intent.mode === "exactOutput") {
+    const amount = intent.exactAmount;
+    const maxAmountIn = "maxAmountIn" in params ? params.maxAmountIn : undefined;
 
     if (amount <= 0n) {
       throw new Error(`Invalid exactOutput.amount: ${amount}. Must be a positive value.`);
@@ -212,13 +213,11 @@ function resolveSwapPlan(params: BuildSwapCallDataArgs): SwapPlan {
     };
   }
 
-  const { exactInput, minAmountOut } = params;
-  if (exactInput === undefined) {
-    throw new Error("Missing exactInput parameters.");
-  }
+  const minAmountOut = "minAmountOut" in params ? params.minAmountOut : undefined;
+  const amount = intent.exactAmount;
 
-  if (exactInput.amount <= 0n) {
-    throw new Error(`Invalid exactInput.amount: ${exactInput.amount}. Must be a positive value.`);
+  if (amount <= 0n) {
+    throw new Error(`Invalid exactInput.amount: ${amount}. Must be a positive value.`);
   }
 
   if (minAmountOut === undefined) {
@@ -231,7 +230,7 @@ function resolveSwapPlan(params: BuildSwapCallDataArgs): SwapPlan {
 
   return {
     tradeType: "exactInput",
-    amountIn: exactInput.amount,
+    amountIn: amount,
     minAmountOut,
     unwrapAmountMinimum: minAmountOut,
   };

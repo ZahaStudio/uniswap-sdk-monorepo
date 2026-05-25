@@ -150,8 +150,8 @@ const signature = await wallet.signTypedData({
 
 const { calldata, value } = await sdk.buildAddLiquidityCallData({
   pool,
-  amount0: "1000000",
-  amount1: "500000000000000000",
+  amount0: 1_000_000n,
+  amount1: 500_000_000_000_000_000n,
   recipient: account.address,
   tickLower: -887220,
   tickUpper: 887220,

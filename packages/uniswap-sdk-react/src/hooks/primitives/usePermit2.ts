@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 
 import type { Address } from "viem";
 
@@ -103,9 +103,27 @@ interface KeyedState<T> {
 }
 
 const EMPTY_TOKEN: UsePermit2Token = { address: zeroAddress, amount: 0n };
+type Permit2TokenTuple = [UsePermit2Token, UsePermit2Token];
+type ApprovalStepName = Extract<Permit2Step, "approval0" | "approval1">;
+
+interface ApprovalSlot {
+  step: ApprovalStepName;
+  token: UsePermit2Token;
+  isRelevant: boolean;
+  approval: UseTokenApprovalReturn;
+  pendingMessage: string;
+}
+
+function normalizePermit2Tokens(tokens: UsePermit2Params["tokens"]): Permit2TokenTuple {
+  return [tokens[0] ?? EMPTY_TOKEN, tokens[1] ?? EMPTY_TOKEN];
+}
 
 function isNonNative(token: UsePermit2Token): boolean {
   return token.address.toLowerCase() !== zeroAddress.toLowerCase() && token.amount > 0n;
+}
+
+function getRelevantTokenAddresses(slots: readonly ApprovalSlot[]): Address[] {
+  return slots.filter((slot) => slot.isRelevant).map((slot) => slot.token.address);
 }
 
 function createPermit2InputsKey(
@@ -132,6 +150,39 @@ async function resolveApprovalRequirement(
   }
 
   return data < token.amount;
+}
+
+function getCurrentPermit2Step(slots: readonly ApprovalSlot[], permit2Step: UsePermit2SignStep): Permit2Step {
+  if (!permit2Step.isRequired || permit2Step.kind === "none") {
+    return "ready";
+  }
+
+  const pendingApproval = slots.find((slot) => {
+    return slot.isRelevant && (slot.approval.isRequired === undefined || slot.approval.isRequired);
+  });
+  if (pendingApproval) {
+    return pendingApproval.step;
+  }
+
+  if (permit2Step.isRequired && !permit2Step.isSigned) {
+    return "permit2";
+  }
+
+  return "ready";
+}
+
+async function approveSlotIfRequired(slot: ApprovalSlot): Promise<void> {
+  if (!slot.isRelevant) {
+    return;
+  }
+
+  const isRequired = await resolveApprovalRequirement(slot.approval, slot.token);
+  if (isRequired === undefined) {
+    throw new Error(slot.pendingMessage);
+  }
+  if (isRequired) {
+    await slot.approval.approve();
+  }
 }
 
 /**
@@ -183,8 +234,7 @@ export function usePermit2(params: UsePermit2Params, options: UsePermit2Options 
   const { sdk, chainId } = useUniswapSDK({ chainId: chainIdOverride });
   const { address: connectedAddress } = useAccount();
 
-  const token0 = tokens[0] ?? EMPTY_TOKEN;
-  const token1 = tokens[1] ?? EMPTY_TOKEN;
+  const [token0, token1] = normalizePermit2Tokens(tokens);
 
   const token0IsRelevant = isNonNative(token0);
   const token1IsRelevant = isNonNative(token1);
@@ -218,6 +268,26 @@ export function usePermit2(params: UsePermit2Params, options: UsePermit2Options 
     },
   );
 
+  const approvalSlots: [ApprovalSlot, ApprovalSlot] = useMemo(
+    () => [
+      {
+        step: "approval0",
+        token: token0,
+        isRelevant: token0IsRelevant,
+        approval: approval0,
+        pendingMessage: "Awaiting approval status for token0",
+      },
+      {
+        step: "approval1",
+        token: token1,
+        isRelevant: token1IsRelevant,
+        approval: approval1,
+        pendingMessage: "Awaiting approval status for token1",
+      },
+    ],
+    [approval0, approval1, token0, token0IsRelevant, token1, token1IsRelevant],
+  );
+
   const signTypedData = useSignTypedData();
 
   const [signedState, setSignedState] = useState<KeyedState<Permit2SignedResult> | undefined>(undefined);
@@ -242,10 +312,7 @@ export function usePermit2(params: UsePermit2Params, options: UsePermit2Options 
       setSignErrorState(undefined);
       setPendingSignKey(inputsKey);
 
-      const batchTokens = [
-        token0IsRelevant ? token0.address : undefined,
-        token1IsRelevant ? token1.address : undefined,
-      ].filter((token): token is Address => token !== undefined);
+      const batchTokens = getRelevantTokenAddresses(approvalSlots);
 
       const prepareResult = await sdk.preparePermit2BatchData({
         tokens: batchTokens,
@@ -257,7 +324,7 @@ export function usePermit2(params: UsePermit2Params, options: UsePermit2Options 
         domain: prepareResult.toSign.domain,
         types: prepareResult.toSign.types,
         primaryType: prepareResult.toSign.primaryType,
-        message: prepareResult.toSign.message as unknown as Record<string, unknown>,
+        message: prepareResult.toSign.message,
       });
 
       const result: Permit2SignedResult = {
@@ -273,18 +340,7 @@ export function usePermit2(params: UsePermit2Params, options: UsePermit2Options 
       setPendingSignKey(undefined);
       throw error;
     }
-  }, [
-    signingKind,
-    connectedAddress,
-    sdk,
-    spender,
-    inputsKey,
-    token0IsRelevant,
-    token1IsRelevant,
-    token0.address,
-    token1.address,
-    signTypedData,
-  ]);
+  }, [signingKind, connectedAddress, sdk, spender, inputsKey, approvalSlots, signTypedData]);
 
   const permit2Reset = useCallback(() => {
     setSignedState(undefined);
@@ -304,38 +360,15 @@ export function usePermit2(params: UsePermit2Params, options: UsePermit2Options 
     reset: permit2Reset,
   };
 
-  const currentStep: Permit2Step = (() => {
-    if (token0IsRelevant && (approval0.isRequired === undefined || approval0.isRequired)) {
-      return "approval0";
-    }
-    if (token1IsRelevant && (approval1.isRequired === undefined || approval1.isRequired)) {
-      return "approval1";
-    }
-    if (permit2Step.isRequired && !signed) {
-      return "permit2";
-    }
-    return "ready";
-  })();
+  const currentStep = getCurrentPermit2Step(approvalSlots, permit2Step);
 
   const approveAndSign = useCallback(async (): Promise<Permit2SignedResult> => {
-    if (token0IsRelevant) {
-      const token0ApprovalRequired = await resolveApprovalRequirement(approval0, token0);
-      if (token0ApprovalRequired === undefined) {
-        throw new Error("Awaiting approval status for token0");
-      }
-      if (token0ApprovalRequired) {
-        await approval0.approve();
-      }
+    if (signingKind === "none") {
+      return signed ?? permit2Sign();
     }
 
-    if (token1IsRelevant) {
-      const token1ApprovalRequired = await resolveApprovalRequirement(approval1, token1);
-      if (token1ApprovalRequired === undefined) {
-        throw new Error("Awaiting approval status for token1");
-      }
-      if (token1ApprovalRequired) {
-        await approval1.approve();
-      }
+    for (const slot of approvalSlots) {
+      await approveSlotIfRequired(slot);
     }
 
     if (signed) {
@@ -343,7 +376,7 @@ export function usePermit2(params: UsePermit2Params, options: UsePermit2Options 
     }
 
     return permit2Sign();
-  }, [token0IsRelevant, token1IsRelevant, approval0, approval1, token0, token1, signed, permit2Sign]);
+  }, [approvalSlots, signed, permit2Sign, signingKind]);
 
   const reset = useCallback(() => {
     approval0.transaction.reset();

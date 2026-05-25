@@ -4,6 +4,7 @@ import type { UniswapSDKInstance } from "@/core/sdk";
 import type { BuildCallDataResult } from "@/utils/buildAddLiquidityCallData";
 
 import { assertBasisPoints, percentFromBips } from "@/helpers/percent";
+import { toHexCalldata } from "@/utils/calldata";
 import { getDefaultDeadline } from "@/utils/getDefaultDeadline";
 import { getPosition } from "@/utils/getPosition";
 
@@ -66,10 +67,15 @@ export async function buildRemoveLiquidityCallData(
 
   const deadline = (await getDefaultDeadline(instance, deadlineDuration)).toString();
 
-  return V4PositionManager.removeCallParameters(positionData.position, {
+  const result = V4PositionManager.removeCallParameters(positionData.position, {
     slippageTolerance: percentFromBips(resolvedSlippage),
     deadline,
     liquidityPercentage: percentFromBips(liquidityPercentage),
     tokenId,
   });
+
+  return {
+    ...result,
+    calldata: toHexCalldata(result.calldata),
+  };
 }

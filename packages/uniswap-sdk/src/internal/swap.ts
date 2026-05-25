@@ -6,6 +6,7 @@ import {
   mapRoute,
   resolveSwapRouteExactInput,
   resolveSwapRouteExactOutput,
+  type RoutePathKey,
   type SwapRoute,
   type SwapRouteWithPools,
 } from "@/utils/swapRoute";
@@ -17,51 +18,64 @@ export interface SwapCurrencyMeta {
   resolvedCurrencyOut: Address;
 }
 
-interface ExactInputCurrencyArgs {
+export type SwapMode = "exactInput" | "exactOutput";
+
+interface SwapSide<TAmount> {
+  currency: Address;
+  amount: TAmount;
+}
+
+interface SwapIntentBase {
+  mode: SwapMode;
+  exactCurrency: Address;
+  path: [RoutePathKey, ...RoutePathKey[]];
+  requestedCurrencyIn: Address;
+  requestedCurrencyOut: Address;
+  resolvedCurrencyIn: Address;
+  resolvedCurrencyOut: Address;
+}
+
+export interface ExactInputSwapIntent<TAmount> extends SwapIntentBase {
+  mode: "exactInput";
+  exactAmount: TAmount;
+}
+
+export interface ExactOutputSwapIntent<TAmount> extends SwapIntentBase {
+  mode: "exactOutput";
+  exactAmount: TAmount;
+}
+
+export type SwapIntent<TAmount = unknown> = ExactInputSwapIntent<TAmount> | ExactOutputSwapIntent<TAmount>;
+
+interface ExactInputCurrencyArgs<TAmount = unknown> {
   route: SwapRoute;
-  exactInput: {
-    currency: Address;
-  };
+  exactInput: SwapSide<TAmount>;
   exactOutput?: never;
   useNativeToken?: boolean;
   wethAddress: Address;
 }
 
-interface ExactOutputCurrencyArgs {
+interface ExactOutputCurrencyArgs<TAmount = unknown> {
   route: SwapRoute;
-  exactOutput: {
-    currency: Address;
-  };
+  exactOutput: SwapSide<TAmount>;
   exactInput?: never;
   useNativeToken?: boolean;
   wethAddress: Address;
 }
 
-export type ResolveSwapCurrencyMetaArgs = ExactInputCurrencyArgs | ExactOutputCurrencyArgs;
+export type ResolveSwapIntentArgs<TAmount = unknown> =
+  | ExactInputCurrencyArgs<TAmount>
+  | ExactOutputCurrencyArgs<TAmount>;
 
-export function hasExactOutputCurrency(exactOutput: unknown): exactOutput is { currency: Address } {
-  return (
-    exactOutput !== undefined && exactOutput !== null && typeof exactOutput === "object" && "currency" in exactOutput
-  );
-}
+export type ResolveSwapCurrencyMetaArgs = ResolveSwapIntentArgs;
 
-export function hasExactOutputAmount(exactOutput: unknown): exactOutput is { currency: Address; amount: unknown } {
+function hasSwapSide<TAmount>(value: unknown): value is SwapSide<TAmount> {
   return (
-    exactOutput !== undefined &&
-    exactOutput !== null &&
-    typeof exactOutput === "object" &&
-    "currency" in exactOutput &&
-    "amount" in exactOutput
-  );
-}
-
-export function hasExactInputAmount(exactInput: unknown): exactInput is { currency: Address; amount: unknown } {
-  return (
-    exactInput !== undefined &&
-    exactInput !== null &&
-    typeof exactInput === "object" &&
-    "currency" in exactInput &&
-    "amount" in exactInput
+    value !== undefined &&
+    value !== null &&
+    typeof value === "object" &&
+    "currency" in value &&
+    "amount" in value
   );
 }
 
@@ -69,7 +83,7 @@ export function routeWithPoolsToSwapRoute(route: SwapRouteWithPools): SwapRoute 
   return mapRoute(route, ({ pool, hookData }) => ({ poolKey: pool.poolKey, hookData }));
 }
 
-export function resolveSwapCurrencyMeta(args: ResolveSwapCurrencyMetaArgs): SwapCurrencyMeta {
+export function resolveSwapIntent<TAmount>(args: ResolveSwapIntentArgs<TAmount>): SwapIntent<TAmount> {
   const { route, useNativeToken, wethAddress } = args;
   const nativeAddress = zeroAddress;
   const normalizedWethAddress = wethAddress.toLowerCase();
@@ -82,22 +96,36 @@ export function resolveSwapCurrencyMeta(args: ResolveSwapCurrencyMetaArgs): Swap
     lastHopPoolKey.currency0.toLowerCase() === nativeAddress ||
     lastHopPoolKey.currency1.toLowerCase() === nativeAddress;
 
-  const exactOutput = args.exactOutput;
+  const exactOutput = hasSwapSide<TAmount>(args.exactOutput) ? args.exactOutput : undefined;
+  const exactInput = hasSwapSide<TAmount>(args.exactInput) ? args.exactInput : undefined;
 
+  if (exactInput && exactOutput) {
+    throw new Error("Conflicting swap parameters: provide exactInput or exactOutput, not both.");
+  }
+  if (!exactInput && !exactOutput) {
+    throw new Error("Missing swap parameters: provide either exactInput or exactOutput.");
+  }
+
+  const mode: SwapMode = exactOutput ? "exactOutput" : "exactInput";
+  const exactSide = exactOutput ?? exactInput;
+  if (!exactSide) {
+    throw new Error("Missing swap parameters: provide either exactInput or exactOutput.");
+  }
+
+  let path: [RoutePathKey, ...RoutePathKey[]];
   let requestedCurrencyIn: Address;
   let requestedCurrencyOut: Address;
 
-  if (hasExactOutputCurrency(exactOutput)) {
-    requestedCurrencyIn = resolveSwapRouteExactOutput(exactOutput.currency, route).inputCurrency;
-    requestedCurrencyOut = exactOutput.currency;
+  if (mode === "exactOutput") {
+    const routeResolution = resolveSwapRouteExactOutput(exactSide.currency, route);
+    path = routeResolution.path;
+    requestedCurrencyIn = routeResolution.inputCurrency;
+    requestedCurrencyOut = exactSide.currency;
   } else {
-    const exactInput = args.exactInput;
-    if (exactInput === undefined) {
-      throw new Error("Expected exactInput when exactOutput is not provided.");
-    }
-
-    requestedCurrencyIn = exactInput.currency;
-    requestedCurrencyOut = resolveSwapRouteExactInput(exactInput.currency, route).outputCurrency;
+    const routeResolution = resolveSwapRouteExactInput(exactSide.currency, route);
+    path = routeResolution.path;
+    requestedCurrencyIn = exactSide.currency;
+    requestedCurrencyOut = routeResolution.outputCurrency;
   }
 
   const resolvedCurrencyIn =
@@ -109,6 +137,21 @@ export function resolveSwapCurrencyMeta(args: ResolveSwapCurrencyMetaArgs): Swap
       ? zeroAddress
       : requestedCurrencyOut;
 
+  return {
+    mode,
+    exactCurrency: exactSide.currency,
+    exactAmount: exactSide.amount,
+    path,
+    requestedCurrencyIn,
+    requestedCurrencyOut,
+    resolvedCurrencyIn,
+    resolvedCurrencyOut,
+  };
+}
+
+export function resolveSwapCurrencyMeta(args: ResolveSwapCurrencyMetaArgs): SwapCurrencyMeta {
+  const { requestedCurrencyIn, requestedCurrencyOut, resolvedCurrencyIn, resolvedCurrencyOut } =
+    resolveSwapIntent(args);
   return {
     requestedCurrencyIn,
     requestedCurrencyOut,

@@ -2,7 +2,7 @@
 
 import { useCallback, useMemo } from "react";
 
-import type { Currency } from "@zahastudio/uniswap-sdk";
+import type { BuildCallDataResult, Currency, Permit2BatchSignature } from "@zahastudio/uniswap-sdk";
 import type { Address, Hex } from "viem";
 
 import { zeroAddress } from "viem";
@@ -26,9 +26,7 @@ export type AddLiquidityStep = "loading" | "approval0" | "approval1" | "permit2"
  * Context passed to the `buildCalldata` callback.
  */
 export interface BuildCalldataContext<TArgs> {
-  batchPermit:
-    | ReturnType<Permit2SignedResult & { kind: "batch" } extends { data: infer D } ? () => D : never>
-    | undefined;
+  batchPermit: Permit2BatchSignature | undefined;
   args: TArgs;
 }
 
@@ -47,10 +45,7 @@ export interface AddLiquidityPipelineParams<TArgs> {
   /** Callback invoked after the transaction succeeds */
   onSuccess?: () => void;
   /** Builds the calldata for the add-liquidity transaction */
-  buildCalldata: (ctx: {
-    batchPermit: BuildCalldataContext<TArgs>["batchPermit"];
-    args: TArgs;
-  }) => Promise<{ calldata: string; value: string }>;
+  buildCalldata: (ctx: BuildCalldataContext<TArgs>) => Promise<BuildCallDataResult>;
 }
 
 /**
@@ -140,7 +135,7 @@ export function useAddLiquidityPipeline<TArgs>(
 
       const { hash } = await transaction.sendTransactionAndConfirm({
         to: positionManager,
-        data: calldata as Hex,
+        data: calldata,
         value: BigInt(value),
       });
 
@@ -160,17 +155,8 @@ export function useAddLiquidityPipeline<TArgs>(
         throw new Error("Atomic batch support is not available.");
       }
 
-      const argsWithAmounts = args as Partial<Record<"amount0" | "amount1", unknown>>;
-      const argsRequirePermit =
-        (tokenAddresses[0].toLowerCase() !== zeroAddress.toLowerCase() &&
-          typeof argsWithAmounts.amount0 === "bigint" &&
-          argsWithAmounts.amount0 > 0n) ||
-        (tokenAddresses[1].toLowerCase() !== zeroAddress.toLowerCase() &&
-          typeof argsWithAmounts.amount1 === "bigint" &&
-          argsWithAmounts.amount1 > 0n);
-
       let permit2Signed = signedPermit2 ?? permit2Hook.permit2.signed;
-      if (!permit2Signed && (permit2Hook.permit2.isRequired || argsRequirePermit)) {
+      if (!permit2Signed && permit2Hook.permit2.isRequired) {
         permit2Signed = await permit2Hook.permit2.sign();
       }
       if (permit2Hook.permit2.isRequired && !permit2Signed) {
@@ -196,7 +182,7 @@ export function useAddLiquidityPipeline<TArgs>(
           ...[approval0Call, approval1Call].filter((call): call is NonNullable<typeof call> => call !== undefined),
           {
             to: positionManager,
-            data: calldata as Hex,
+            data: calldata,
             value: BigInt(value),
           },
         ],

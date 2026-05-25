@@ -190,8 +190,8 @@ type BuildSwapCallDataArgs =
 ```ts
 interface BuildAddLiquidityArgs {
   pool: Pool; // Uniswap v4 SDK Pool instance
-  amount0?: string; // Token0 amount (smallest unit)
-  amount1?: string; // Token1 amount (smallest unit)
+  amount0?: bigint; // Token0 amount (smallest unit)
+  amount1?: bigint; // Token1 amount (smallest unit)
   recipient: Address; // Position NFT recipient
   tickLower?: number; // Default: nearest usable full-range lower tick
   tickUpper?: number; // Default: nearest usable full-range upper tick
@@ -203,9 +203,11 @@ interface BuildAddLiquidityArgs {
 
 ### `BuildCallDataResult`
 
+`calldata` is viem `Hex`-typed encoded transaction data returned by the SDK.
+
 ```ts
 interface BuildCallDataResult {
-  calldata: string; // Encoded calldata
+  calldata: Hex; // Encoded calldata returned by the SDK
   value: string; // Native currency to send (stringified bigint)
 }
 ```

@@ -20,6 +20,7 @@ import { buildSwapCallData, type BuildSwapCallDataArgs, type BuildSwapCallDataRe
 import { getPool } from "@/utils/getPool";
 import { getPosition, type GetPositionResponse } from "@/utils/getPosition";
 import { getPositionInfo, type GetPositionInfoResponse } from "@/utils/getPositionInfo";
+import { getPositionWithFees, type GetPositionWithFeesResponse } from "@/utils/getPositionWithFees";
 import { getQuote, type QuoteResponse, type SwapQuoteParams } from "@/utils/getQuote";
 import { getTickInfo, type GetTickInfoArgs, type TickInfoResponse } from "@/utils/getTickInfo";
 import { getTokens, type GetTokensResult } from "@/utils/getTokens";
@@ -291,6 +292,18 @@ export class UniswapSDK {
    */
   public async getUncollectedFees(tokenId: string): Promise<GetUncollectedFeesResponse> {
     return getUncollectedFees(tokenId, this.instance);
+  }
+
+  /**
+   * Retrieves a complete position and its current uncollected fees from one shared
+   * position snapshot.
+   *
+   * @param tokenId - The NFT token ID of the position
+   * @returns Promise<GetPositionWithFeesResponse> - Position data with uncollected fees
+   * @throws Error if position data cannot be fetched or position has no liquidity
+   */
+  public async getPositionWithFees(tokenId: string): Promise<GetPositionWithFeesResponse> {
+    return getPositionWithFees(tokenId, this.instance);
   }
 
   /**

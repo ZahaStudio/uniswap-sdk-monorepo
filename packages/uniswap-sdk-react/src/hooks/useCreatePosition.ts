@@ -2,7 +2,7 @@
 
 import { useCallback, useMemo } from "react";
 
-import type { PoolKey } from "@zahastudio/uniswap-sdk";
+import type { Permit2BatchSignature, PoolKey } from "@zahastudio/uniswap-sdk";
 import type { Address, Hex } from "viem";
 
 import { type UseQueryResult } from "@tanstack/react-query";
@@ -11,6 +11,11 @@ import { Position } from "@uniswap/v4-sdk";
 
 import type { UseMutationHookOptions } from "@/types/hooks";
 
+import {
+  getPositiveLiquidityAmounts,
+  hasBothLiquidityAmounts,
+  requirePositiveLiquidityAmounts,
+} from "@/hooks/primitives/liquidityAmounts";
 import { useAddLiquidityPipeline, type AddLiquidityStep } from "@/hooks/primitives/useAddLiquidityPipeline";
 import { type UsePermit2SignStep } from "@/hooks/primitives/usePermit2";
 import { type UseTokenApprovalReturn } from "@/hooks/primitives/useTokenApproval";
@@ -182,40 +187,38 @@ export function useCreatePosition(
 
     const { pool } = poolQuery.data;
 
-    const hasAmount0 = amount0 !== undefined && amount0 > 0n;
-    const hasAmount1 = amount1 !== undefined && amount1 > 0n;
+    const amounts = getPositiveLiquidityAmounts(amount0, amount1);
 
-    // Need exactly one amount to compute the other
-    if (!hasAmount0 && !hasAmount1) {
+    if (!amounts) {
       return null;
     }
 
     try {
       let pos: Position;
 
-      if (hasAmount0 && !hasAmount1) {
-        pos = Position.fromAmount0({
-          pool,
-          tickLower: tickRange.tickLower,
-          tickUpper: tickRange.tickUpper,
-          amount0: amount0!.toString(),
-          useFullPrecision: true,
-        });
-      } else if (hasAmount1 && !hasAmount0) {
-        pos = Position.fromAmount1({
-          pool,
-          tickLower: tickRange.tickLower,
-          tickUpper: tickRange.tickUpper,
-          amount1: amount1!.toString(),
-        });
-      } else {
+      if (hasBothLiquidityAmounts(amounts)) {
         pos = Position.fromAmounts({
           pool,
           tickLower: tickRange.tickLower,
           tickUpper: tickRange.tickUpper,
-          amount0: amount0!.toString(),
-          amount1: amount1!.toString(),
+          amount0: amounts.amount0.toString(),
+          amount1: amounts.amount1.toString(),
           useFullPrecision: true,
+        });
+      } else if (amounts.amount0 !== undefined) {
+        pos = Position.fromAmount0({
+          pool,
+          tickLower: tickRange.tickLower,
+          tickUpper: tickRange.tickUpper,
+          amount0: amounts.amount0.toString(),
+          useFullPrecision: true,
+        });
+      } else {
+        pos = Position.fromAmount1({
+          pool,
+          tickLower: tickRange.tickLower,
+          tickUpper: tickRange.tickUpper,
+          amount1: amounts.amount1.toString(),
         });
       }
 
@@ -231,7 +234,7 @@ export function useCreatePosition(
   }, [poolQuery.data, tickRange, amount0, amount1]);
 
   const buildCalldata = useCallback(
-    async ({ batchPermit, args }: { batchPermit: unknown; args: CreatePositionArgs }) => {
+    async ({ batchPermit, args }: { batchPermit: Permit2BatchSignature | undefined; args: CreatePositionArgs }) => {
       if (!poolQuery.data) {
         throw new Error("Pool not loaded. Wait for pool query to complete before creating a position.");
       }
@@ -241,18 +244,16 @@ export function useCreatePosition(
       assertSdkInitialized(sdk);
 
       const { pool } = poolQuery.data;
+      const amounts = requirePositiveLiquidityAmounts(amount0, amount1);
       return sdk.buildAddLiquidityCallData({
         pool,
         tickLower: tickRange.tickLower,
         tickUpper: tickRange.tickUpper,
-        amount0: amount0 !== undefined && amount0 > 0n ? amount0.toString() : undefined,
-        amount1: amount1 !== undefined && amount1 > 0n ? amount1.toString() : undefined,
+        ...amounts,
         recipient: args.recipient,
         slippageTolerance: args.slippageTolerance,
         deadlineDuration: args.deadlineDuration,
-        permit2BatchSignature: batchPermit as Parameters<
-          typeof sdk.buildAddLiquidityCallData
-        >[0]["permit2BatchSignature"],
+        permit2BatchSignature: batchPermit,
       });
     },
     [poolQuery.data, tickRange, sdk, amount0, amount1],

@@ -49,7 +49,7 @@ describe("basis-points validation", () => {
       buildAddLiquidityCallData(
         {
           pool,
-          amount0: "1",
+          amount0: 1n,
           recipient: "0x0000000000000000000000000000000000000003",
           slippageTolerance: 1.5,
         },

@@ -4,8 +4,8 @@ import { v4 } from "hookmate/abi";
 
 import type { UniswapSDKInstance } from "@/core/sdk";
 
-import { hasExactInputAmount, hasExactOutputAmount, resolveSwapCurrencyMeta } from "@/internal/swap";
-import { resolveSwapRouteExactInput, resolveSwapRouteExactOutput, type SwapRoute } from "@/utils/swapRoute";
+import { resolveSwapIntent } from "@/internal/swap";
+import type { SwapRoute } from "@/utils/swapRoute";
 
 /**
  * Effective swap currencies after applying native ETH wrapping or unwrapping.
@@ -68,25 +68,15 @@ export interface QuoteResponse {
 export async function getQuote(params: SwapQuoteParams, instance: UniswapSDKInstance): Promise<QuoteResponse> {
   const { client, contracts } = instance;
   const { quoter, weth } = contracts;
-  const exactOutputConfig = params.exactOutput;
-  const exactInputConfig = params.exactInput;
 
   try {
-    if (hasExactOutputAmount(exactOutputConfig) && hasExactInputAmount(exactInputConfig)) {
-      throw new Error("Conflicting swap parameters: provide exactInput or exactOutput, not both.");
-    }
-    if (!hasExactOutputAmount(exactOutputConfig) && !hasExactInputAmount(exactInputConfig)) {
-      throw new Error("Missing swap parameters: provide either exactInput or exactOutput.");
-    }
+    const intent = resolveSwapIntent({ ...params, wethAddress: weth });
 
-    const meta = resolveSwapCurrencyMeta({ ...params, wethAddress: weth });
-
-    if (hasExactOutputAmount(exactOutputConfig)) {
-      const amountOut = BigInt(exactOutputConfig.amount);
+    if (intent.mode === "exactOutput") {
+      const amountOut = BigInt(intent.exactAmount);
       if (amountOut <= 0n) {
         throw new Error(`Invalid exactOutput.amount: ${amountOut}. Must be a positive value.`);
       }
-      const { path } = resolveSwapRouteExactOutput(meta.requestedCurrencyOut, params.route);
 
       const simulation = await client.simulateContract({
         address: quoter,
@@ -94,8 +84,8 @@ export async function getQuote(params: SwapQuoteParams, instance: UniswapSDKInst
         functionName: "quoteExactOutput",
         args: [
           {
-            exactCurrency: meta.requestedCurrencyOut,
-            path,
+            exactCurrency: intent.requestedCurrencyOut,
+            path: intent.path,
             exactAmount: amountOut,
           },
         ],
@@ -108,17 +98,16 @@ export async function getQuote(params: SwapQuoteParams, instance: UniswapSDKInst
         amountOut,
         timestamp: Date.now(),
         meta: {
-          resolvedCurrencyIn: meta.resolvedCurrencyIn,
-          resolvedCurrencyOut: meta.resolvedCurrencyOut,
+          resolvedCurrencyIn: intent.resolvedCurrencyIn,
+          resolvedCurrencyOut: intent.resolvedCurrencyOut,
         },
       };
     }
 
-    const amountIn = BigInt(exactInputConfig!.amount);
+    const amountIn = BigInt(intent.exactAmount);
     if (amountIn <= 0n) {
       throw new Error(`Invalid exactInput.amount: ${amountIn}. Must be a positive value.`);
     }
-    const { path } = resolveSwapRouteExactInput(meta.requestedCurrencyIn, params.route);
 
     const simulation = await client.simulateContract({
       address: quoter,
@@ -126,8 +115,8 @@ export async function getQuote(params: SwapQuoteParams, instance: UniswapSDKInst
       functionName: "quoteExactInput",
       args: [
         {
-          exactCurrency: meta.requestedCurrencyIn,
-          path,
+          exactCurrency: intent.requestedCurrencyIn,
+          path: intent.path,
           exactAmount: amountIn,
         },
       ],
@@ -140,8 +129,8 @@ export async function getQuote(params: SwapQuoteParams, instance: UniswapSDKInst
       amountOut,
       timestamp: Date.now(),
       meta: {
-        resolvedCurrencyIn: meta.resolvedCurrencyIn,
-        resolvedCurrencyOut: meta.resolvedCurrencyOut,
+        resolvedCurrencyIn: intent.resolvedCurrencyIn,
+        resolvedCurrencyOut: intent.resolvedCurrencyOut,
       },
     };
   } catch (error) {

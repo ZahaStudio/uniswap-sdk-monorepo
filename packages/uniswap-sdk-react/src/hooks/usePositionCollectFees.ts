@@ -4,12 +4,15 @@ import { useCallback } from "react";
 
 import type { Address, Hex } from "viem";
 
+import { useQueryClient } from "@tanstack/react-query";
+
 import type { UseMutationHookOptions } from "@/types/hooks";
 
 import { useTransaction, type UseTransactionReturn } from "@/hooks/primitives/useTransaction";
-import { usePosition, type UsePositionParams } from "@/hooks/usePosition";
+import { type UsePositionParams } from "@/hooks/usePosition";
 import { useUniswapSDK } from "@/hooks/useUniswapSDK";
 import { assertSdkInitialized } from "@/utils/assertions";
+import { positionKeys } from "@/utils/queryKeys";
 
 /**
  * Arguments for collecting fees from a position.
@@ -39,8 +42,7 @@ export interface UsePositionCollectFeesReturn {
 /**
  * Hook to collect uncollected fees from a Uniswap v4 position.
  *
- * Internally loads the position via `usePosition` and automatically
- * refetches position data when the transaction confirms.
+ * Automatically invalidates cached position data when the transaction confirms.
  *
  * @param params - Operation parameters: tokenId
  * @param options - Configuration options
@@ -62,7 +64,7 @@ export function usePositionCollectFees(
   const { chainId: overrideChainId, onSuccess } = options;
 
   const { sdk, chainId } = useUniswapSDK({ chainId: overrideChainId });
-  const { query } = usePosition(params, { chainId });
+  const queryClient = useQueryClient();
 
   const transaction = useTransaction({ chainId });
 
@@ -79,16 +81,16 @@ export function usePositionCollectFees(
 
       const { hash } = await transaction.sendTransactionAndConfirm({
         to: positionManager,
-        data: calldata as Hex,
+        data: calldata,
         value: BigInt(value),
       });
 
-      await query.refetch();
+      await queryClient.invalidateQueries({ queryKey: positionKeys.detail(tokenId, chainId) });
       onSuccess?.();
 
       return hash;
     },
-    [sdk, tokenId, transaction, query, onSuccess],
+    [sdk, tokenId, transaction, queryClient, chainId, onSuccess],
   );
 
   return { execute, transaction };

@@ -263,8 +263,8 @@ Builds PositionManager calldata for minting a new position.
 ```ts
 const { calldata, value } = await sdk.buildAddLiquidityCallData({
   pool,
-  amount0: "100000000", // token0 amount as string
-  amount1: "50000000000000000", // token1 amount as string
+  amount0: 100000000n, // token0 amount in smallest units
+  amount1: 50000000000000000n, // token1 amount in smallest units
   recipient: "0xYourAddress",
   tickLower: -887220, // optional, defaults to full range
   tickUpper: 887220, // optional, defaults to full range
@@ -278,8 +278,8 @@ const { calldata, value } = await sdk.buildAddLiquidityCallData({
 | Field                   | Type                 | Required     | Description                                                |
 | ----------------------- | -------------------- | ------------ | ---------------------------------------------------------- |
 | `pool`                  | `Pool`               | Yes          | Uniswap v4 SDK Pool instance                               |
-| `amount0`               | `string`             | One required | Amount of currency0 (smallest unit)                        |
-| `amount1`               | `string`             | One required | Amount of currency1 (smallest unit)                        |
+| `amount0`               | `bigint`             | One required | Amount of currency0 (smallest unit)                        |
+| `amount1`               | `bigint`             | One required | Amount of currency1 (smallest unit)                        |
 | `recipient`             | `Address`            | Yes          | Position NFT recipient                                     |
 | `tickLower`             | `number`             | No           | Lower tick (default: nearest usable full-range lower tick) |
 | `tickUpper`             | `number`             | No           | Upper tick (default: nearest usable full-range upper tick) |
@@ -294,7 +294,7 @@ const { calldata, value } = await sdk.buildAddLiquidityCallData({
 - Tick values must be multiples of `pool.tickSpacing`
 - `tickLower` must be < `tickUpper`
 
-**Returns:** `Promise<{ calldata: string, value: string }>` — calldata for PositionManager, value is native currency to send (stringified bigint).
+**Returns:** `Promise<{ calldata: Hex, value: string }>` — calldata for PositionManager, value is native currency to send (stringified bigint).
 
 ---
 
@@ -319,7 +319,7 @@ const { calldata, value } = await sdk.buildRemoveLiquidityCallData({
 | `slippageTolerance`   | `number` | No       | BPS (default: SDK default)   |
 | `deadlineDuration`    | `number` | No       | Seconds from now             |
 
-**Returns:** `Promise<{ calldata: string, value: string }>`
+**Returns:** `Promise<{ calldata: Hex, value: string }>`
 
 ---
 
@@ -342,7 +342,7 @@ const { calldata, value } = await sdk.buildCollectFeesCallData({
 | `recipient`        | `Address` | Yes      | Fee recipient address |
 | `deadlineDuration` | `number`  | No       | Seconds from now      |
 
-**Returns:** `Promise<{ calldata: string, value: string }>`
+**Returns:** `Promise<{ calldata: Hex, value: string }>`
 
 This builder currently encodes fee collection with empty hook data (`"0x"`). Positions in custom hooked pools that require non-empty hook data for collection are not supported by this helper yet.
 

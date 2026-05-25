@@ -1,5 +1,5 @@
-import type { BatchPermitOptions, Pool } from "@uniswap/v4-sdk";
-import type { Address } from "viem";
+import type { Pool } from "@uniswap/v4-sdk";
+import type { Address, Hex } from "viem";
 
 import { encodeSqrtRatioX96, nearestUsableTick, TickMath } from "@uniswap/v3-sdk";
 import { Position, V4PositionManager } from "@uniswap/v4-sdk";
@@ -7,26 +7,36 @@ import { Position, V4PositionManager } from "@uniswap/v4-sdk";
 import type { UniswapSDKInstance } from "@/core/sdk";
 
 import { assertBasisPoints, percentFromBips } from "@/helpers/percent";
+import { toHexCalldata } from "@/utils/calldata";
 import { getDefaultDeadline } from "@/utils/getDefaultDeadline";
+import type { Permit2BatchSignature } from "@/utils/preparePermit2BatchData";
+
+export type LiquidityAmountInput =
+  | {
+      /** Amount of currency0 to add, in smallest units. */
+      amount0: bigint;
+      amount1?: never;
+    }
+  | {
+      amount0?: never;
+      /** Amount of currency1 to add, in smallest units. */
+      amount1: bigint;
+    }
+  | {
+      /** Amount of currency0 to add, in smallest units. */
+      amount0: bigint;
+      /** Amount of currency1 to add, in smallest units. */
+      amount1: bigint;
+    };
 
 /**
- * Parameters for building add liquidity call data.
+ * Common parameters for building add liquidity call data.
  */
-export interface BuildAddLiquidityArgs {
+interface BuildAddLiquidityCommonArgs {
   /**
    * The Uniswap v4 pool to add liquidity to.
    */
   pool: Pool;
-
-  /**
-   * Amount of currency0 to add.
-   */
-  amount0?: string;
-
-  /**
-   * Amount of currency1 to add.
-   */
-  amount1?: string;
 
   /**
    * Address that will receive the position (NFT).
@@ -61,8 +71,10 @@ export interface BuildAddLiquidityArgs {
   /**
    * Optional Permit2 batch signature for token approvals.
    */
-  permit2BatchSignature?: BatchPermitOptions;
+  permit2BatchSignature?: Permit2BatchSignature;
 }
+
+export type BuildAddLiquidityArgs = BuildAddLiquidityCommonArgs & LiquidityAmountInput;
 
 /**
  * Common result shape for calldata-building functions.
@@ -70,7 +82,7 @@ export interface BuildAddLiquidityArgs {
  */
 export interface BuildCallDataResult {
   /** Encoded calldata for the transaction */
-  calldata: string;
+  calldata: Hex;
   /** Amount of native currency to send with the transaction (stringified bigint) */
   value: string;
 }
@@ -83,7 +95,7 @@ export interface BuildAddLiquidityCallDataResult extends BuildCallDataResult {}
 /**
  * Builds the calldata and native value required to add liquidity to a Uniswap v4 pool.
  *
- * This function supports flexible input handling. The caller may specify:
+ * This function supports flexible bigint input handling. The caller may specify:
  * - Only `amount0`
  * - Only `amount1`
  * - Or both `amount0` and `amount1`
@@ -97,8 +109,8 @@ export interface BuildAddLiquidityCallDataResult extends BuildCallDataResult {}
  *   both `amount0` and `amount1` are required in order to compute the initial price
  *   (`sqrtPriceX96`) using `encodeSqrtRatioX96(amount1, amount0)`.
  *
- * - The amounts must be matching the pool's currency0 and currency1.
- * - The amounts must be in the same decimals as the pool's currency0 and currency1.
+ * - The amounts must match the pool's currency0 and currency1.
+ * - The amounts must use the smallest units for the pool's currency0 and currency1.
  *
  * The function also supports optional parameters for tick range, slippage tolerance,
  * deadline, and Permit2 batch signature for token approvals.
@@ -117,8 +129,8 @@ export interface BuildAddLiquidityCallDataResult extends BuildCallDataResult {}
  * ```typescript
  * const params = {
  *   pool: pool,
- *   amount0: parseUnits("100", 6).toString(), // 100 USDC
- *   amount1: parseEther("0.04").toString(), // 0.04 WETH
+ *   amount0: parseUnits("100", 6), // 100 USDC
+ *   amount1: parseEther("0.04"), // 0.04 WETH
  *   recipient: "0x...",
  *   ... // other optional params
  * };
@@ -152,13 +164,8 @@ export async function buildAddLiquidityCallData(
 
   assertBasisPoints(slippageTolerance, "slippageTolerance");
 
-  if (amount0 !== undefined && (amount0 === "" || BigInt(amount0) < 0n)) {
-    throw new Error(`Invalid amount0: ${amount0}. Must be a non-negative integer string.`);
-  }
-
-  if (amount1 !== undefined && (amount1 === "" || BigInt(amount1) < 0n)) {
-    throw new Error(`Invalid amount1: ${amount1}. Must be a non-negative integer string.`);
-  }
+  assertPositiveAmount(amount0, "amount0");
+  assertPositiveAmount(amount1, "amount1");
 
   const deadline = await getDefaultDeadline(instance, deadlineDuration);
 
@@ -181,48 +188,45 @@ export async function buildAddLiquidityCallData(
 
   let sqrtPriceX96: string;
   if (createPool) {
-    if (!amount0 || !amount1) {
+    if (amount0 === undefined || amount1 === undefined) {
       throw new Error("Both amount0 and amount1 are required when creating a new pool.");
     }
-    if (BigInt(amount0) <= 0n || BigInt(amount1) <= 0n) {
-      throw new Error("Both amount0 and amount1 must be positive when creating a new pool.");
-    }
-    sqrtPriceX96 = encodeSqrtRatioX96(amount1, amount0).toString();
+    sqrtPriceX96 = encodeSqrtRatioX96(amount1.toString(), amount0.toString()).toString();
   } else {
     sqrtPriceX96 = pool.sqrtRatioX96.toString();
   }
 
   // Build position
   let position: Position;
-  if (amount0 && amount1) {
+  if (amount0 !== undefined && amount1 !== undefined) {
     position = Position.fromAmounts({
       pool,
       tickLower,
       tickUpper,
-      amount0,
-      amount1,
+      amount0: amount0.toString(),
+      amount1: amount1.toString(),
       useFullPrecision: true,
     });
-  } else if (amount0) {
+  } else if (amount0 !== undefined) {
     position = Position.fromAmount0({
       pool,
       tickLower,
       tickUpper,
-      amount0,
+      amount0: amount0.toString(),
       useFullPrecision: true,
     });
-  } else if (amount1) {
+  } else if (amount1 !== undefined) {
     position = Position.fromAmount1({
       pool,
       tickLower,
       tickUpper,
-      amount1,
+      amount1: amount1.toString(),
     });
   } else {
     throw new Error("Invalid input: at least one of amount0 or amount1 must be defined.");
   }
 
-  return V4PositionManager.addCallParameters(position, {
+  const result = V4PositionManager.addCallParameters(position, {
     recipient,
     deadline: deadline.toString(),
     slippageTolerance: slippagePercent,
@@ -231,4 +235,15 @@ export async function buildAddLiquidityCallData(
     useNative: pool.currency0.isNative ? pool.currency0 : undefined, // Only token0 can be native
     batchPermit: permit2BatchSignature,
   });
+
+  return {
+    ...result,
+    calldata: toHexCalldata(result.calldata),
+  };
+}
+
+function assertPositiveAmount(amount: bigint | undefined, label: string): void {
+  if (amount !== undefined && amount <= 0n) {
+    throw new Error(`Invalid ${label}: ${amount}. Must be a positive bigint.`);
+  }
 }
