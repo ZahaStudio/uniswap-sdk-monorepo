@@ -3,9 +3,9 @@ import type { Address } from "viem";
 import { v4 } from "hookmate/abi";
 
 import type { UniswapSDKInstance } from "@/core/sdk";
+import type { SwapRoute } from "@/utils/swapRoute";
 
 import { resolveSwapIntent } from "@/internal/swap";
-import type { SwapRoute } from "@/utils/swapRoute";
 
 /**
  * Effective swap currencies after applying native ETH wrapping or unwrapping.

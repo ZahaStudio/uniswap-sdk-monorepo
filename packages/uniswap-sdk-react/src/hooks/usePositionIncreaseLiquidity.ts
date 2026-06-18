@@ -2,9 +2,8 @@
 
 import { useCallback } from "react";
 
-import type { Address, Hex } from "viem";
-
 import type { Permit2BatchSignature } from "@zahastudio/uniswap-sdk";
+import type { Hex } from "viem";
 
 import type { UseMutationHookOptions } from "@/types/hooks";
 
@@ -24,8 +23,6 @@ import { assertSdkInitialized } from "@/utils/assertions";
  * Arguments for increasing liquidity on a position.
  */
 export interface IncreaseLiquidityArgs {
-  /** Recipient address for the position NFT */
-  recipient: Address;
   /** Slippage tolerance in basis points (optional, default: 50 = 0.5%) */
   slippageTolerance?: number;
   /** Deadline duration in seconds from current block timestamp (optional) */
@@ -94,7 +91,7 @@ export interface UsePositionIncreaseLiquidityReturn {
  *   await increase.steps.approvalToken0.approve();
  * }
  * await increase.steps.permit2.sign();
- * await increase.steps.execute.execute({ recipient: address });
+ * await increase.steps.execute.execute({});
  * ```
  *
  * @example One-click with executeAll
@@ -102,13 +99,14 @@ export interface UsePositionIncreaseLiquidityReturn {
  * const increase = usePositionIncreaseLiquidity({ tokenId }, {
  *   amount0: parseUnits("100", 6),
  * });
- * const txHash = await increase.executeAll({ recipient: address });
+ * const txHash = await increase.executeAll({});
  * ```
  */
 export function usePositionIncreaseLiquidity(
   params: UsePositionParams,
   options: UsePositionIncreaseLiquidityOptions = {},
 ): UsePositionIncreaseLiquidityReturn {
+  const { tokenId } = params;
   const { chainId: overrideChainId, amount0 = 0n, amount1 = 0n, onSuccess } = options;
 
   const { sdk, chainId } = useUniswapSDK({ chainId: overrideChainId });
@@ -134,13 +132,13 @@ export function usePositionIncreaseLiquidity(
         tickLower: position.position.tickLower,
         tickUpper: position.position.tickUpper,
         ...amounts,
-        recipient: args.recipient,
+        tokenId,
         slippageTolerance: args.slippageTolerance,
         deadlineDuration: args.deadlineDuration,
         permit2BatchSignature: batchPermit,
       });
     },
-    [position, sdk, amount0, amount1],
+    [position, sdk, tokenId, amount0, amount1],
   );
 
   const pipeline = useAddLiquidityPipeline<IncreaseLiquidityArgs>({

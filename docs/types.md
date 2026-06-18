@@ -188,17 +188,18 @@ type BuildSwapCallDataArgs =
 ### `BuildAddLiquidityArgs`
 
 ```ts
-interface BuildAddLiquidityArgs {
+// Union: provide `recipient` to mint a new position, or `tokenId` to
+// increase liquidity on an existing position (mutually exclusive).
+type BuildAddLiquidityArgs = {
   pool: Pool; // Uniswap v4 SDK Pool instance
   amount0?: bigint; // Token0 amount (smallest unit)
   amount1?: bigint; // Token1 amount (smallest unit)
-  recipient: Address; // Position NFT recipient
   tickLower?: number; // Default: nearest usable full-range lower tick
   tickUpper?: number; // Default: nearest usable full-range upper tick
   slippageTolerance?: number; // BPS (default: SDK default)
   deadlineDuration?: number; // Seconds from now
   permit2BatchSignature?: BatchPermitOptions; // Permit2 batch signature
-}
+} & ({ recipient: Address } | { tokenId: string });
 ```
 
 ### `BuildCallDataResult`

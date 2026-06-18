@@ -326,11 +326,11 @@ Add liquidity to an existing position.
 ```tsx
 const increase = usePositionIncreaseLiquidity({ tokenId: "12345" }, { amount0: parseUnits("0.5", 18) });
 
-await increase.executeAll({ recipient: address });
-await increase.executeBatch({ recipient: address }); // atomic EIP-5792 batch when supported
+await increase.executeAll({}); // optional: { slippageTolerance, deadlineDuration }
+await increase.executeBatch({}); // atomic EIP-5792 batch when supported
 ```
 
-Pass `amount0` and/or `amount1` in the second `options` argument. The returned value follows the same step pipeline shape as `useCreatePosition`, but without the `pool`, `position`, and `tickRange` helpers.
+Pass `amount0` and/or `amount1` in the second `options` argument. The liquidity is added to the existing position identified by `tokenId` — no new NFT is minted, so no recipient is needed. The returned value follows the same step pipeline shape as `useCreatePosition`, but without the `pool`, `position`, and `tickRange` helpers.
 
 ---
 

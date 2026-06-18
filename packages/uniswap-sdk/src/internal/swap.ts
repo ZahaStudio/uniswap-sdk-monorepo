@@ -70,13 +70,7 @@ export type ResolveSwapIntentArgs<TAmount = unknown> =
 export type ResolveSwapCurrencyMetaArgs = ResolveSwapIntentArgs;
 
 function hasSwapSide<TAmount>(value: unknown): value is SwapSide<TAmount> {
-  return (
-    value !== undefined &&
-    value !== null &&
-    typeof value === "object" &&
-    "currency" in value &&
-    "amount" in value
-  );
+  return value !== undefined && value !== null && typeof value === "object" && "currency" in value && "amount" in value;
 }
 
 export function routeWithPoolsToSwapRoute(route: SwapRouteWithPools): SwapRoute {

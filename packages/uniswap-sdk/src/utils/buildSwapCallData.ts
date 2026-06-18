@@ -7,11 +7,11 @@ import { utility } from "hookmate/abi";
 import { encodeFunctionData, isHex, zeroAddress } from "viem";
 
 import type { UniswapSDKInstance } from "@/core/sdk";
+import type { Permit2BatchSignature } from "@/utils/preparePermit2BatchData";
+import type { SwapRouteWithPools } from "@/utils/swapRoute";
 
 import { resolveSwapIntent, routeWithPoolsToSwapRoute, type SwapIntent } from "@/internal/swap";
 import { getDefaultDeadline } from "@/utils/getDefaultDeadline";
-import type { Permit2BatchSignature } from "@/utils/preparePermit2BatchData";
-import type { SwapRouteWithPools } from "@/utils/swapRoute";
 
 /**
  * Parameters for building a v4 swap
@@ -128,7 +128,12 @@ export async function buildSwapCallData(
     ]);
   }
 
-  const settleAmount = sendsNativeInput ? toPlannerAmount(inputCurrencyPaymentAmount) : undefined;
+  // For exact-input swaps the input debt equals amountIn, so an explicit settle amount is safe.
+  // For exact-output swaps the debt is only known at execution time; settling the full
+  // maxAmountIn would leave a positive delta and revert with CurrencyNotSettled, so the
+  // settle amount is omitted (OPEN_DELTA) and leftover funds are returned by SWEEP/UNWRAP.
+  const settleAmount =
+    sendsNativeInput && swapPlan.tradeType === "exactInput" ? toPlannerAmount(swapPlan.amountIn) : undefined;
   v4Planner.addSettle(inputCurrencyObject, !sendsNativeInput, settleAmount);
   v4Planner.addTake(outputCurrencyObject, unwrapOutput ? ROUTER_AS_RECIPIENT : recipient);
 

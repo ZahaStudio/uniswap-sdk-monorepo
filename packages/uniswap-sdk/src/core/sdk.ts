@@ -326,9 +326,9 @@ export class UniswapSDK {
    * Creates Position instances and generates V4PositionManager calldata for adding liquidity.
    *
    * This method uses Uniswap V3 SDK's Position.fromAmounts/fromAmount0/fromAmount1 to create positions,
-   * and V4PositionManager.addCallParameters to generate the mint calldata. It handles both existing
-   * pools and new pool creation, with support for Permit2 batch approvals and native currency handling.
-   * No blockchain calls are made - this is purely a calldata generation method.
+   * and V4PositionManager.addCallParameters to generate the calldata. Pass `recipient` to mint a new
+   * position (handles both existing pools and new pool creation), or `tokenId` to increase liquidity
+   * on an existing position. Supports Permit2 batch approvals and native currency handling.
    *
    * @param args @type {BuildAddLiquidityArgs} - Liquidity parameters including amounts, tick range, and slippage
    * @returns Promise<BuildAddLiquidityCallDataResult> - Calldata and value for the mint transaction
