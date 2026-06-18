@@ -225,7 +225,8 @@ describe("buildSwapCallData (unichain rpc)", () => {
     expect(inputs).toHaveLength(2);
     expect(actions).toBe("0x090b0e");
     expect(settleCurrency).toBe(UNICHAIN_TOKENS.ETH);
-    expect(settleAmount).toBe(10_000_000_000_000_000n);
+    // OPEN_DELTA: settle only the actual debt; the slippage buffer is returned by SWEEP.
+    expect(settleAmount).toBe(0n);
     expect(payerIsUser).toBe(false);
     expect(deadline).toBe(expectedDeadline);
     expect(value).toBe("10000000000000000");

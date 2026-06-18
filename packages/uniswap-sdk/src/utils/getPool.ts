@@ -32,7 +32,7 @@ export async function getPool(poolKey: PoolKey, instance: UniswapSDKInstance): P
   const { client, contracts } = instance;
   const { stateView } = contracts;
 
-  const poolData = await client.multicall({
+  const [slot0Data, liquidityData] = await client.multicall({
     allowFailure: false,
     contracts: [
       {
@@ -50,15 +50,9 @@ export async function getPool(poolKey: PoolKey, instance: UniswapSDKInstance): P
     ],
   });
 
-  if (!poolData) {
-    throw new Error("Failed to fetch pool data");
-  }
-
-  const [slot0Data, liquidityData] = poolData;
-  const poolExists = slot0Data != null && liquidityData != null;
-
-  if (!poolExists) {
-    throw new Error("Pool does not exist");
+  // An uninitialized pool returns zeroed slot0 data rather than reverting.
+  if (slot0Data[0] === 0n) {
+    throw new Error(`Pool ${poolId32Bytes} is not initialized. Check the pool key or initialize the pool first.`);
   }
 
   try {

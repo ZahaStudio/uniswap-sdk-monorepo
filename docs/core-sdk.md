@@ -258,9 +258,10 @@ When routing through a custom hook, pass the required per-hop `hookData` alongsi
 
 ### `sdk.buildAddLiquidityCallData(args)`
 
-Builds PositionManager calldata for minting a new position.
+Builds PositionManager calldata for minting a new position (pass `recipient`) or increasing liquidity on an existing position (pass `tokenId`).
 
 ```ts
+// Mint a new position
 const { calldata, value } = await sdk.buildAddLiquidityCallData({
   pool,
   amount0: 100000000n, // token0 amount in smallest units
@@ -271,26 +272,38 @@ const { calldata, value } = await sdk.buildAddLiquidityCallData({
   slippageTolerance: 50, // optional, 0.5%
   permit2BatchSignature, // optional
 });
+
+// Increase liquidity on an existing position
+const { calldata, value } = await sdk.buildAddLiquidityCallData({
+  pool,
+  amount0: 100000000n,
+  tokenId: "12345", // existing position NFT
+  tickLower: position.tickLower, // must match the existing position's range
+  tickUpper: position.tickUpper,
+});
 ```
 
 **Args:** `BuildAddLiquidityArgs`
 
-| Field                   | Type                 | Required     | Description                                                |
-| ----------------------- | -------------------- | ------------ | ---------------------------------------------------------- |
-| `pool`                  | `Pool`               | Yes          | Uniswap v4 SDK Pool instance                               |
-| `amount0`               | `bigint`             | One required | Amount of currency0 (smallest unit)                        |
-| `amount1`               | `bigint`             | One required | Amount of currency1 (smallest unit)                        |
-| `recipient`             | `Address`            | Yes          | Position NFT recipient                                     |
-| `tickLower`             | `number`             | No           | Lower tick (default: nearest usable full-range lower tick) |
-| `tickUpper`             | `number`             | No           | Upper tick (default: nearest usable full-range upper tick) |
-| `slippageTolerance`     | `number`             | No           | BPS (default: SDK default, 50)                             |
-| `deadlineDuration`      | `number`             | No           | Seconds from now                                           |
-| `permit2BatchSignature` | `BatchPermitOptions` | No           | Permit2 batch signature                                    |
+| Field                   | Type                 | Required      | Description                                                    |
+| ----------------------- | -------------------- | ------------- | -------------------------------------------------------------- |
+| `pool`                  | `Pool`               | Yes           | Uniswap v4 SDK Pool instance                                   |
+| `amount0`               | `bigint`             | One required  | Amount of currency0 (smallest unit)                            |
+| `amount1`               | `bigint`             | One required  | Amount of currency1 (smallest unit)                            |
+| `recipient`             | `Address`            | Mint only     | Position NFT recipient (mutually exclusive with `tokenId`)     |
+| `tokenId`               | `string`             | Increase only | Existing position NFT ID (mutually exclusive with `recipient`) |
+| `tickLower`             | `number`             | No            | Lower tick (default: nearest usable full-range lower tick)     |
+| `tickUpper`             | `number`             | No            | Upper tick (default: nearest usable full-range upper tick)     |
+| `slippageTolerance`     | `number`             | No            | BPS (default: SDK default, 50)                                 |
+| `deadlineDuration`      | `number`             | No            | Seconds from now                                               |
+| `permit2BatchSignature` | `BatchPermitOptions` | No            | Permit2 batch signature                                        |
 
 **Rules:**
 
+- Exactly one of `recipient` (mint) or `tokenId` (increase) must be provided
 - Existing pool with liquidity: only one of amount0/amount1 needed (other computed from price)
-- New pool (zero liquidity): both amount0 AND amount1 required (used to set initial price)
+- New pool (zero liquidity, mint only): both amount0 AND amount1 required (used to set initial price)
+- Increase: tick values must match the existing position's range; pool-creation logic is never triggered
 - Tick values must be multiples of `pool.tickSpacing`
 - `tickLower` must be < `tickUpper`
 

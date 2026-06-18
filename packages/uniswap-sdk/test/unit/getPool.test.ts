@@ -42,4 +42,31 @@ describe("getPool", () => {
 
     expect(pool.liquidity.toString()).toBe("0");
   });
+
+  it("throws a descriptive error for an uninitialized pool", async () => {
+    mockedGetTokens.mockResolvedValue([
+      new Token(1, "0x0000000000000000000000000000000000000001", 18, "TK0", "Token 0"),
+      new Token(1, "0x0000000000000000000000000000000000000002", 18, "TK1", "Token 1"),
+    ]);
+
+    const instance = {
+      client: {
+        // Uninitialized pools return zeroed slot0 data instead of reverting.
+        multicall: vi.fn().mockResolvedValue([[0n, 0, 0, 0], 0n]),
+      },
+      contracts: {
+        stateView: "0x0000000000000000000000000000000000000003",
+      },
+    } as unknown as UniswapSDKInstance;
+
+    const poolKey = {
+      currency0: "0x0000000000000000000000000000000000000001",
+      currency1: "0x0000000000000000000000000000000000000002",
+      fee: 3000,
+      tickSpacing: 60,
+      hooks: zeroAddress,
+    } satisfies PoolKey;
+
+    await expect(getPool(poolKey, instance)).rejects.toThrow(/not initialized/);
+  });
 });

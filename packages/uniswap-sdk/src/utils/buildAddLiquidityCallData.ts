@@ -5,11 +5,11 @@ import { encodeSqrtRatioX96, nearestUsableTick, TickMath } from "@uniswap/v3-sdk
 import { Position, V4PositionManager } from "@uniswap/v4-sdk";
 
 import type { UniswapSDKInstance } from "@/core/sdk";
+import type { Permit2BatchSignature } from "@/utils/preparePermit2BatchData";
 
 import { assertBasisPoints, percentFromBips } from "@/helpers/percent";
 import { toHexCalldata } from "@/utils/calldata";
 import { getDefaultDeadline } from "@/utils/getDefaultDeadline";
-import type { Permit2BatchSignature } from "@/utils/preparePermit2BatchData";
 
 export type LiquidityAmountInput =
   | {
@@ -37,11 +37,6 @@ interface BuildAddLiquidityCommonArgs {
    * The Uniswap v4 pool to add liquidity to.
    */
   pool: Pool;
-
-  /**
-   * Address that will receive the position (NFT).
-   */
-  recipient: Address;
 
   /**
    * Lower tick boundary for the position.
@@ -74,7 +69,37 @@ interface BuildAddLiquidityCommonArgs {
   permit2BatchSignature?: Permit2BatchSignature;
 }
 
-export type BuildAddLiquidityArgs = BuildAddLiquidityCommonArgs & LiquidityAmountInput;
+/**
+ * Mint mode: creates a new position NFT for `recipient`.
+ */
+interface BuildAddLiquidityMintTarget {
+  /**
+   * Address that will receive the position (NFT).
+   */
+  recipient: Address;
+  tokenId?: never;
+}
+
+/**
+ * Increase mode: adds liquidity to the existing position identified by `tokenId`.
+ * The provided tick range must match the existing position's range.
+ */
+interface BuildAddLiquidityIncreaseTarget {
+  /**
+   * The NFT token ID of the existing position to increase.
+   */
+  tokenId: string;
+  recipient?: never;
+}
+
+export type BuildAddLiquidityMintArgs = BuildAddLiquidityCommonArgs &
+  BuildAddLiquidityMintTarget &
+  LiquidityAmountInput;
+export type BuildAddLiquidityIncreaseArgs = BuildAddLiquidityCommonArgs &
+  BuildAddLiquidityIncreaseTarget &
+  LiquidityAmountInput;
+
+export type BuildAddLiquidityArgs = BuildAddLiquidityMintArgs | BuildAddLiquidityIncreaseArgs;
 
 /**
  * Common result shape for calldata-building functions.
@@ -95,12 +120,18 @@ export interface BuildAddLiquidityCallDataResult extends BuildCallDataResult {}
 /**
  * Builds the calldata and native value required to add liquidity to a Uniswap v4 pool.
  *
+ * Two modes are supported, selected by the target field:
+ * - **Mint** (`recipient`): creates a new position NFT owned by `recipient`.
+ * - **Increase** (`tokenId`): adds liquidity to an existing position. The provided
+ *   `tickLower`/`tickUpper` must match the existing position's range, and pool
+ *   creation logic is skipped entirely.
+ *
  * This function supports flexible bigint input handling. The caller may specify:
  * - Only `amount0`
  * - Only `amount1`
  * - Or both `amount0` and `amount1`
  *
- * The behavior depends on whether the pool has existing liquidity:
+ * When minting, the behavior depends on whether the pool has existing liquidity:
  *
  * - If the pool **already has liquidity**, only one of the amounts is required.
  *   The other will be computed internally using the current price of the pool.
@@ -154,7 +185,6 @@ export async function buildAddLiquidityCallData(
     pool,
     amount0,
     amount1,
-    recipient,
     tickLower: tickLowerParam,
     tickUpper: tickUpperParam,
     slippageTolerance = instance.defaultSlippageTolerance,
@@ -170,7 +200,8 @@ export async function buildAddLiquidityCallData(
   const deadline = await getDefaultDeadline(instance, deadlineDuration);
 
   const slippagePercent = percentFromBips(slippageTolerance);
-  const createPool = pool.liquidity.toString() === "0";
+  const isIncrease = params.tokenId !== undefined;
+  const createPool = !isIncrease && pool.liquidity.toString() === "0";
 
   const tickLower = tickLowerParam ?? nearestUsableTick(TickMath.MIN_TICK, pool.tickSpacing);
   const tickUpper = tickUpperParam ?? nearestUsableTick(TickMath.MAX_TICK, pool.tickSpacing);
@@ -186,14 +217,12 @@ export async function buildAddLiquidityCallData(
     throw new Error(`tickUpper (${tickUpper}) is not a multiple of tickSpacing (${pool.tickSpacing}).`);
   }
 
-  let sqrtPriceX96: string;
+  let sqrtPriceX96: string | undefined;
   if (createPool) {
     if (amount0 === undefined || amount1 === undefined) {
       throw new Error("Both amount0 and amount1 are required when creating a new pool.");
     }
     sqrtPriceX96 = encodeSqrtRatioX96(amount1.toString(), amount0.toString()).toString();
-  } else {
-    sqrtPriceX96 = pool.sqrtRatioX96.toString();
   }
 
   // Build position
@@ -226,15 +255,27 @@ export async function buildAddLiquidityCallData(
     throw new Error("Invalid input: at least one of amount0 or amount1 must be defined.");
   }
 
-  const result = V4PositionManager.addCallParameters(position, {
-    recipient,
+  const commonOptions = {
     deadline: deadline.toString(),
     slippageTolerance: slippagePercent,
-    createPool,
-    sqrtPriceX96,
     useNative: pool.currency0.isNative ? pool.currency0 : undefined, // Only token0 can be native
     batchPermit: permit2BatchSignature,
-  });
+  };
+
+  // V4PositionManager.addCallParameters discriminates mint vs increase by the presence of
+  // `recipient` vs `tokenId` — passing `recipient` always mints a new position NFT.
+  const result =
+    params.tokenId !== undefined
+      ? V4PositionManager.addCallParameters(position, {
+          ...commonOptions,
+          tokenId: params.tokenId,
+        })
+      : V4PositionManager.addCallParameters(position, {
+          ...commonOptions,
+          recipient: params.recipient,
+          createPool,
+          sqrtPriceX96,
+        });
 
   return {
     ...result,
