@@ -2,7 +2,7 @@
   "name": "uniswap-sdk-monorepo",
   "version": "1.0.0",
   "private": true,
-  "description": "A TypeScript SDK for interacting with **Uniswap v4** — providing pool queries, token swaps, liquidity management, and Permit2 approvals out of the box. Includes first-class React bindings with hooks for every operation.",
+  "description": "A TypeScript SDK for interacting with **Uniswap v4** \u2014 providing pool queries, token swaps, liquidity management, and Permit2 approvals out of the box. Includes first-class React bindings with hooks for every operation.",
   "keywords": [],
   "homepage": "https://github.com/ZahaStudio/uniswap-sdk-monorepo#readme",
   "bugs": {
@@ -46,7 +46,8 @@
     "oxlint": "^1.64.0",
     "taze": "^19.11.0",
     "turbo": "^2.9.12",
-    "typescript": "catalog:"
+    "typescript": "catalog:",
+    "ethers-multicall-utils": "^2.1.4"
   },
   "engines": {
     "node": ">=24"
